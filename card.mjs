@@ -22,7 +22,8 @@ export function renderCard({ id, meta, capture, assets = [], recording = null, p
   const files = (m.files || []).length ? m.files : assets.map((a) => ({ name: a.name, type: a.type }));
 
   const facts = [
-    ['Campaign', camp.name && camp.url ? `<a href="${esc(camp.url)}" target="_blank" rel="noopener">${esc(camp.name)}</a>` : esc(camp.name)],
+    ['Campaign', camp.name && camp.id ? `<a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : esc(camp.name)],
+    ['Celtra creative ID', `<code>${esc(m.id || id)}</code>`],
     ['Sector', esc(camp.attributes?.Sector)],
     ['Holding company', esc(camp.attributes?.['Holding Company'])],
     ['Format', esc(m.format)],
@@ -94,6 +95,7 @@ td.n{word-break:break-all}td.n a{color:inherit;text-decoration:none}td.n a:hover
 td.t img,.ph{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block;background:var(--bg)}
 .ph{display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);text-transform:uppercase}
 .ok,.no,.lv{font-size:11px;padding:2px 7px;border-radius:99px;white-space:nowrap}.ok{color:var(--ok);background:var(--okbg)}.no{color:var(--no);background:var(--nobg)}.lv{color:var(--muted);background:var(--bg);border:1px solid var(--line)}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
 .crumb{color:var(--muted);font-size:13px;margin-bottom:6px}.crumb a{color:var(--accent);text-decoration:none}
 .await{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px;text-align:center;background:#f1f0ec;color:#6b6b73;font-size:13px}
 .await b{color:#1b1b1f;font-size:15px}

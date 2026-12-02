@@ -227,7 +227,7 @@ function campaignPage(id) {
     ['Goals', Array.isArray(goals) ? goals.map((g) => String(g).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (x) => x.toUpperCase())).join(', ')
       : goals && Object.keys(goals).length ? JSON.stringify(goals) : ''],
     ['Brand id', c.brand_id], ['Created', c.created_at], ['Modified', c.modified_at],
-    ['Celtra', `<a href="${esc(c.celtra_url)}" target="_blank" rel="noopener">Open campaign in Celtra</a>`],
+    ['Celtra campaign ID', `<code>${esc(c.id)}</code>`],
   ].filter(([, v]) => v);
 
   const body = `
@@ -236,7 +236,7 @@ function campaignPage(id) {
     ${celtra ? `<button class="${c.synced_at ? '' : 'primary'}" data-sync="${esc(id)}">${c.synced_at ? 'Refresh details from Celtra' : 'Sync details from Celtra'}</button>` : ''}</div>
   <p class="sub">${c.synced_at ? `Details updated ${esc(ago(c.synced_at))} · ${esc(day(c.synced_at))}` : 'No details yet. Only the name and dates are known. Sync details to list creatives, files and placements (3 requests).'}</p>
   <div class="panel">
-    <dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${k === 'Celtra' ? v : esc(v)}</dd>`).join('')}</dl>
+    <dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${k === 'Celtra campaign ID' ? v : esc(v)}</dd>`).join('')}</dl>
     ${c.synced_at ? `<div class="stats" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
       <div class="stat"><b>${creatives.length}</b><span>creatives (${creatives.filter((k) => k.is_archived).length} archived)</span></div>
       <div class="stat"><b>${placements.length}</b><span>placements</span></div>
