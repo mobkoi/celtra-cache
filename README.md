@@ -1,0 +1,56 @@
+---
+title: Celtra offline replay
+status: running
+spec:
+created: 2026-12-02
+outcome:
+---
+
+# Celtra offline replay
+
+**Brief:** [[creative-and-asset-library]] (no spec yet). Related: [[creative-retrieval-and-screenshots]].
+
+## What we're testing
+Can a Celtra creative be saved once and then replayed, working and interactive, with no request reaching Celtra?
+
+The brief assumes Celtra creatives stop working once we leave Celtra, so only assets, data and videos are kept. If a saved copy replays offline, case studies could show the real creative instead of a video.
+
+Test creative: Bulgari - Holiday Q426 - MISCRL - Hotspots - Reactive Touch (`0382d1e9`), an interscroller with hotspots.
+
+## How to run it
+
+```bash
+npm install
+npx playwright install chromium
+node record.mjs 0382d1e9            # needs internet; writes captures/0382d1e9/session.har
+node replay.mjs 0382d1e9 --explore  # no network; serves everything from the HAR
+```
+
+- `session.mjs` is the scripted session, shared by both scripts. It opens the creative's public preview (`preview-sandbox.celtra.com/preview/{id}/frame?rp.standalonePreview=1`) on an emulated iPhone 13, scrolls the interscroller into view, presses and holds two hotspots, and scrolls past. It takes a screenshot at each step.
+- `record.mjs` saves every response to `captures/{id}/session.har`.
+- `replay.mjs` launches Chrome with DNS disabled (`--host-resolver-rules=MAP * ~NOTFOUND`), so nothing can reach Celtra. It answers each request from the HAR: by exact URL first, then by the same URL with any query string. Anything else is aborted and listed as missing. `--explore` also presses the two hotspots the recording never touched.
+- `captures/` is git-ignored.
+
+No Celtra login is needed. The preview URL and everything it loads are public.
+
+## Result
+
+The Bulgari creative replays fully offline, including interactions that were never recorded.
+
+- **Capture:** 24 requests, 1.0 MB in total. These are the preview page, Celtra's preview scripts, the ad loader (`cdn.celtra.com/ads/{id}/web.js`), the compiled creative (`cache-ssl.celtra.com/api/creatives/{id}/compiled/web.js`, 629 KB), 11 resized images and 1 runtime asset.
+- **Replay:** all 24 requests were served from the HAR. 23 matched exactly. The ad loader matched by path, because its query string carries a timestamp and time zone. Nothing was missing, and the page threw no errors.
+- **Visual match:** the first three of the five replay screenshots are byte-identical to the recording. The other two differ by under 1% in file size, which is most likely animation timing.
+- **Unrecorded interactions:** the two hotspots the recording never touched also work offline. Each opens its product card ("Serpenti Viper Ring", "Bvlgari Tubogas Bracelet"). The creative loads all four product images up front, so they were already in the HAR.
+- **Tracking:** no calls to `track.celtra.com` were made, because the preview has `purpose=preview` set. Replays create no events.
+
+Limits, not yet tested:
+
+- **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.
+- **Other creatives:** creatives that load assets on demand will miss whatever the recording did not trigger. Video and CTV ads are the likeliest case. A fallback would be to also download every file hash in the compiled bundle.
+- **Viewport:** images are resized for the screen size, so a replay must use the recorded device.
+- **Fonts:** this creative used none from Typekit or Google Fonts. Licensed web fonts may not load from a copy.
+- **Licensing:** the compiled bundle contains Celtra's runtime. Check the Celtra contract before using copies after we leave.
+
+This contradicts the brief's assumption that Celtra creatives "will not work" once we leave Celtra, at least for this creative.
+
+## Decision
