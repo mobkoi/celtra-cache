@@ -6,6 +6,12 @@
   if (window.__replayShim) return;
   window.__replayShim = true;
 
+  // Hide Celtra's "open on your phone" QR code at the bottom of the mock
+  // publisher page. It points back to Celtra's preview, not this copy.
+  const hide = document.createElement('style');
+  hide.textContent = '.qr-code{display:none!important}';
+  (document.head || document.documentElement).appendChild(hide);
+
   // ---- UI: a toast for click-throughs and a small event log ----
   const css = `
     #rp-log{position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;font:12px/1.35 -apple-system,system-ui,sans-serif;pointer-events:none}
