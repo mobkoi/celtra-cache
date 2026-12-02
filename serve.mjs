@@ -3,14 +3,22 @@
 // http://localhost:<port>/r/<host>/..., and each request is answered from the HAR.
 // Nothing is fetched from Celtra. Requests missing from the HAR get a 404 and are logged.
 // Usage: node serve.mjs <creativeId> [port]
+// The product card is at http://127.0.0.1:<port>/ and the replay runs in a
+// phone frame from http://localhost:<port>/. The two origins differ on purpose:
+// Celtra's runtime looks for the highest window it can reach, and must stop at
+// the phone frame instead of measuring the card around it.
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { renderCard } from './card.mjs';
 
 const id = process.argv[2] || '0382d1e9';
 const port = Number(process.argv[3] || process.env.PORT || 4317);
 const local = `//localhost:${port}/r/`;
+const previewPath = `/r/preview-sandbox.celtra.com/preview/${id}/frame?rp.standalonePreview=1`;
 
-const har = JSON.parse(await readFile(`captures/${id}/session.har`, 'utf8'));
+const harPath = `captures/${id}/session.har`;
+const har = JSON.parse(await readFile(harPath, 'utf8'));
+const meta = await readFile(`captures/${id}/meta.json`, 'utf8').then(JSON.parse).catch(() => null);
 const exact = new Map();
 const byPath = new Map();
 for (const e of har.log.entries) {
@@ -18,8 +26,22 @@ for (const e of har.log.entries) {
   const u = new URL(e.request.url);
   const key = u.host + u.pathname;
   exact.set(key + u.search, e);
-  if (!byPath.has(key)) byPath.set(key, e);
+  // Prefer the untransformed original (no query string) as the fallback.
+  if (!byPath.has(key) || !u.search) byPath.set(key, e);
 }
+
+// Raw assets in the recording, by file name, for the card's assets table.
+const assets = [];
+for (const [key, e] of byPath) {
+  const m = key.match(/^cache-ssl\.celtra\.com\/api\/blobs\/[0-9a-f]{64}\/([^/]+)$/);
+  if (!m) continue;
+  assets.push({ name: decodeURIComponent(m[1]), mime: e.response.content.mimeType || '', type: (e.response.content.mimeType || '').split('/')[0], url: `http:${local}${key}` });
+}
+const recording = {
+  requests: har.log.entries.length,
+  bytes: har.log.entries.reduce((s, e) => s + Math.max(0, e.response.content.size || 0), 0),
+  recorded: (await stat(harPath)).mtime.toISOString().slice(0, 10),
+};
 
 // Point every Celtra host, and every other host the recording used (for example
 // Mobkoi's own scripts on static.mobkoi.com), at this server, in plain and
@@ -42,8 +64,17 @@ const isText = (mime = '') => /html|javascript|css|json|text/.test(mime);
 http
   .createServer((req, res) => {
     const u = new URL(req.url, `http://localhost:${port}`);
+    const onCardHost = /^127\.0\.0\.1(:|$)/.test(req.headers.host || '');
+    if (u.pathname === '/' && !onCardHost) {
+      res.writeHead(302, { location: `http://127.0.0.1:${port}/` });
+      return res.end();
+    }
     if (u.pathname === '/') {
-      res.writeHead(302, { location: `/r/preview-sandbox.celtra.com/preview/${id}/frame?rp.standalonePreview=1` });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(renderCard({ id, meta, assets, recording, previewSrc: `http://localhost:${port}${previewPath}` }));
+    }
+    if (u.pathname === '/replay') {
+      res.writeHead(302, { location: `http://localhost:${port}${previewPath}` });
       return res.end();
     }
     if (u.pathname === '/__replay/shim.js') {

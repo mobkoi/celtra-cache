@@ -63,6 +63,25 @@ What it changed in the tooling:
 - **Swipes:** sessions support swipes and per-creative steps (`TAPS` in `session.mjs`), and find the ad on the page instead of using fixed positions.
 - **Other hosts:** `serve.mjs` rewrites every host in the recording, not only Celtra's.
 
+### Third creative, picked at random: Nike - NikeSKIMS - Stretch Knit (`479dd40b`)
+
+An animated display interscroller with tiles (Fashion, KPI CTR), from campaign Nike - NikeSKIMS - USA - 26Q1. It replays offline with the default session, with no creative-specific steps.
+
+- **Default session:** the session alone captured only 20 of the creative's 47 files. All 27 `Tile_Img` images were missing, although the compiled bundle references each of them.
+- **Pre-fetch step:** every session now ends by reading the bundle's file list (`{"name", "blobHash"}` pairs) and fetching any file the session did not reach, at full size. With it, all 47 files are saved and the recording is 2.9 MB. The replay served all 60 requests, with nothing missing and no page errors. Replays run the same step, which also confirms the files are in the recording.
+
+### Product card
+
+`serve.mjs` now opens on a product card for the creative (`http://127.0.0.1:<port>/`, built by `card.mjs`). It shows three panels, top to bottom:
+
+- **Creative:** the metadata from `captures/<id>/meta.json`, which comes from the Celtra API. That covers campaign, sector, format, creative format and type, KPI, product, delivery, device, dates and trafficking status, plus counts for the assets and the recording.
+- **Assets:** every file with a thumbnail served from the recording, file name, type, pixel size, length, file size, and whether a copy is saved. Each links to the full-size file.
+- **Preview:** the offline replay in a phone frame. Click-through messages appear inside it.
+
+The phone frame loads from `localhost` while the card is on `127.0.0.1`. The different origin stops Celtra's runtime at the phone frame, so it doesn't measure the card around it. Tested in Chrome: the ad renders in the frame, and Shop Now shows "Click-through to https://www.nike.com/w/nikeskims-21jwlz4csx8zb2asd" without leaving the page.
+
+`meta.json` was written by hand from the Celtra API for this creative. A batch export would write it automatically.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.

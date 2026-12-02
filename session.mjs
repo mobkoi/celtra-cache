@@ -55,6 +55,13 @@ export async function script(page, id, shotsDir) {
     await page.waitForTimeout(wait);
   };
 
+  // Keep the compiled creative's source, to read its file list at the end.
+  let bundle = '';
+  const onResponse = async (r) => {
+    if (/\/api\/creatives\/[^/]+\/compiled\/web\.js/.test(r.url())) bundle = await r.text().catch(() => '');
+  };
+  page.on('response', onResponse);
+
   await page.goto(previewUrl(id), { waitUntil: 'load' });
   await page.waitForTimeout(4000);
   await shot('01-page-top');
@@ -85,6 +92,42 @@ export async function script(page, id, shotsDir) {
   await shot(`${String(n++).padStart(2, '0')}-after-wait`);
   for (const d of [160, 330, 610]) await scrollTo(inView + d, 600);
   await shot(`${String(n++).padStart(2, '0')}-scrolled-past`);
+
+  // Fetch every file the creative references that the session did not reach,
+  // at full size, so a replay never misses an asset behind an interaction.
+  page.off('response', onResponse);
+  const files = referencedFiles(bundle);
+  const result = await page.evaluate(async (files) => {
+    // Requests made inside the ad's frames count too.
+    const walk = (w) => {
+      let names = [];
+      try {
+        names = w.performance.getEntriesByType('resource').map((e) => e.name);
+        for (let i = 0; i < w.frames.length; i++) names = names.concat(walk(w.frames[i]));
+      } catch {}
+      return names;
+    };
+    const seen = walk(window).join('\n');
+    const out = { alreadyLoaded: 0, fetched: 0, failed: [] };
+    for (const f of files) {
+      if (seen.includes(f.hash)) { out.alreadyLoaded++; continue; }
+      const url = `https://cache-ssl.celtra.com/api/blobs/${f.hash}/${encodeURIComponent(f.name)}`;
+      try { const r = await fetch(url); await r.arrayBuffer(); r.ok ? out.fetched++ : out.failed.push(f.name); }
+      catch { out.failed.push(f.name); }
+    }
+    return out;
+  }, files);
+  console.log(`Referenced files: ${files.length}. Loaded by the session: ${result.alreadyLoaded}. Fetched: ${result.fetched}. Failed: ${result.failed.length ? result.failed.join(', ') : 0}`);
+  return { referencedFiles: files.length, ...result };
+}
+
+// The compiled creative lists its files as {"name": ..., "blobHash": ...}
+// inside an escaped JSON string.
+export function referencedFiles(bundle) {
+  const files = new Map();
+  const re = /\\"name\\":\\"([^"\\]+)\\",[^{}]{0,400}?\\"blobHash\\":\\"([0-9a-f]{64})\\"/g;
+  for (const m of bundle.matchAll(re)) files.set(m[2], { name: m[1], hash: m[2] });
+  return [...files.values()];
 }
 
 // Installed Google Chrome, not Playwright's bundled Chromium, because only
