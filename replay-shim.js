@@ -152,7 +152,7 @@
   // The catalog page sends the creative's click points ({ id, kind, label }).
   // Celtra renders each object as an element with id "celtra-object-<localId>",
   // so each one is outlined where it sits right now, following scroll and animation.
-  let points = [], focus = null, layer = null, raf = 0, lastCount = -1;
+  let points = [], showAll = false, focus = null, layer = null, raf = 0, lastCount = -1;
   const found = new Map();
   const findEl = (id) => {
     const hit = found.get(id);
@@ -212,10 +212,12 @@
       layer.appendChild(st);
     }
     document.body.appendChild(layer); // keep it last, above the ad
-    layer.classList.toggle('focus', focus != null);
+    layer.classList.toggle('focus', showAll && focus != null);
     let count = 0;
     for (const p of points) {
       let box = layer.querySelector(`[data-id="${p.id}"]`);
+      // With the overlay off, only the point being hovered or run is drawn.
+      if (!showAll && String(focus) !== String(p.id)) { box?.remove(); continue; }
       const el = findEl(p.id);
       const r = el && shown(el) && place(el);
       if (!r) { box?.remove(); continue; }
@@ -234,10 +236,13 @@
     if (count !== lastCount) { lastCount = count; try { parent.postMessage({ type: 'rp-hotspots-count', count }, '*'); } catch {} }
     raf = requestAnimationFrame(draw);
   };
+  // Ask the catalog page for its click points once this listener is ready.
+  try { if (window.parent !== window) window.parent.postMessage({ type: 'rp-ready' }, '*'); } catch {}
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
     if (e.data.type === 'rp-hotspots') {
-      points = e.data.on ? (e.data.points || []) : [];
+      points = e.data.points || [];
+      showAll = !!e.data.on;
       lastCount = -1;
       layer?.querySelectorAll('.hs').forEach((b) => b.remove());
       if (!raf) raf = requestAnimationFrame(draw);

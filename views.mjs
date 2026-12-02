@@ -127,18 +127,18 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
     document.getElementById('cp-legend').hidden = !on;
     sync();
   });
-  pv.addEventListener('load', () => on && setTimeout(sync, 300));
+  pv.addEventListener('load', () => setTimeout(sync, 300));
   addEventListener('message', (e) => {
+    if (e.source === pv.contentWindow && e.data && e.data.type === 'rp-ready') sync();
     if (e.source === pv.contentWindow && e.data && e.data.type === 'rp-hotspots-count') document.getElementById('cp-count').textContent = e.data.count;
   });
-  // Hovering a click point row highlights it on the preview (and turns the overlay on).
+  // Hovering a row outlines that one point on the preview; the full overlay stays off until the button is pressed.
   document.querySelectorAll('[data-cp]').forEach((tr) => {
-    tr.addEventListener('mouseenter', () => { if (!on) btn.click(); tr.classList.add('cp-on'); send({ type: 'rp-hotspots-focus', id: tr.dataset.cp }); });
+    tr.addEventListener('mouseenter', () => { tr.classList.add('cp-on'); send({ type: 'rp-hotspots-focus', id: tr.dataset.cp }); });
     tr.addEventListener('mouseleave', () => { tr.classList.remove('cp-on'); send({ type: 'rp-hotspots-focus', id: null }); });
     // Clicking a row runs that click point in the preview.
     tr.addEventListener('click', (e) => {
       if (e.target.closest('a')) return;
-      if (!on) btn.click();
       const sub = tr.querySelector('.small');
       const label = tr.querySelector('.fw-medium').textContent.trim() + (tr.closest('#interactions') && sub ? ' (' + sub.textContent.split(' · ')[0].trim() + ')' : '');
       status.className = 'small text-center mt-2 text-secondary';
