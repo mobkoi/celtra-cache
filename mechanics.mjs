@@ -5,7 +5,18 @@
 // are kept only as secondary context; leaving the ad is a click-through.
 
 // Celtra containers that hold swipeable or rotating items.
-const GALLERIES = new Set(['Stack', 'Carousel', 'Gallery', 'GalleryGroup', 'Slider', 'Cube', 'Flipbook', 'Coverflow', 'Wheel', 'Scroller', 'Swiper', 'Rotator']);
+const GALLERIES = new Set(['Stack', 'SwipeyGroup', 'Transitions', 'Carousel', 'Gallery', 'GalleryGroup', 'Slider', 'Cube', 'Flipbook', 'Coverflow', 'Wheel', 'Scroller', 'Swiper', 'Rotator']);
+const GALLERY_NAME = { Stack: 'Card stack', SwipeyGroup: 'Swipe gallery', Transitions: 'Rotating image' };
+// Other components a viewer sees or plays with.
+const WIDGETS = {
+  Pannable: (n) => ['Panorama, drag to pan', n.autoscrollEnabled ? `scrolls by itself over ${Math.round((n.autoscrollDuration || 0) / 1000)} s` : '', n.autoscrollOnInteraction === 'stop-autoscroll' ? 'stops when touched' : ''].filter(Boolean).join(', '),
+  StoreLocator3: (n) => ['Store locator map', n.initialLocation === 'nearby' ? 'starts at the viewer’s location' : '', n.searchBar ? 'with search' : ''].filter(Boolean).join(', '),
+  StoreLocator: () => 'Store locator map',
+  Ambience: (n) => `Particle effect${n.preset ? ` (${n.preset})` : ''}`,
+  Countdown: () => 'Countdown timer',
+  Scratch: () => 'Scratch to reveal',
+  Slider: () => 'Before and after slider',
+};
 const WRAPPERS = new Set(['runInSequence', 'runInParallel', 'runNTimes']);
 const TRACKING = new Set(['trackCustomEvent', 'trackEvent', 'firePixel', 'fireTrackingPixel']);
 
@@ -14,7 +25,8 @@ const TRIGGERS = {
   swipeUp: 'Swipe up', swipeDown: 'Swipe down', drag: 'Drag', dragEnd: 'Drop', shake: 'Shake', tilt: 'Tilt', itemFocus: 'Card comes into view',
   appear: 'Screen appears', beforeAppear: 'Before the screen appears', enterView: 'Ad scrolls into view', exitView: 'Ad scrolls out of view',
   videoComplete: 'Video ends', videoPause: 'Video paused', videoPlay: 'Video starts', videoCuepoint: 'Video reaches a cue point',
-  sceneComplete: 'Animation ends', timer: 'After a delay', countdownComplete: 'Countdown ends',
+  sceneComplete: 'Animation ends', timer: 'After a delay', countdownComplete: 'Countdown ends', firstAppear: 'Screen appears the first time',
+  scroll: 'Page scrolls', scrollTo: 'Page scrolls to a point',
 };
 // Triggers a viewer sets off. The rest happen on their own.
 const USER = new Set(['tap', 'doubleTap', 'longPress', 'swipe', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'drag', 'dragEnd', 'shake', 'tilt', 'itemFocus']);
@@ -49,6 +61,8 @@ function effects(inv, names, acc = []) {
         goToScreen: `goes to screen ${target || ''}`.trim(), showScreen: `goes to screen ${target || ''}`.trim(),
         nextItem: target ? `next card in ${target}` : 'next card', previousItem: target ? `previous card in ${target}` : 'previous card',
         goToItem: target ? `goes to a card in ${target}` : 'goes to a card',
+        next: target ? `next item in ${target}` : 'next item', previous: target ? `previous item in ${target}` : 'previous item',
+        dismiss: 'closes the ad', reset: target ? `resets ${target}` : 'resets', loop: target ? `loops ${target}` : null,
         executeJavascript: `runs script “${String(a.name || 'custom').replace(/ copy( \d+)?$/, '')}”`,
         goToURL: 'opens a web page', sleep: null, close: 'closes the ad', expand: 'expands the ad', collapse: 'collapses the ad',
       }[m];
@@ -98,14 +112,19 @@ export function extractMechanics(units) {
 
     if (n.clazz && GALLERIES.has(n.clazz)) {
       const items = (n.content || n.items || []).filter((x) => x && typeof x === 'object').map((x, i) => ({ id: x.localId, name: x.name || `Item ${i + 1}`, index: i }));
-      const auto = n.autoAnimate ? `moves on by itself every ${Math.round((n.autoAnimatePause || 0) / 100) / 10} s${n.autoAnimateUserInteraction === false ? '' : ', stops when touched'}` : '';
+      const every = n.autoAnimatePause != null ? n.autoAnimatePause / 1000 : n.autoAnimateDelay;
+      const autoOn = n.autoAnimate || n.automaticAnimation;
+      const auto = autoOn ? `moves on by itself${every ? ` every ${Math.round(every * 10) / 10} s` : ''}${n.autoAnimateUserInteraction === true ? ', stops when touched' : ''}` : '';
+      const loops = n.loop || n.cyclic || n.loopConclusion === 'repeat' || n.autoAnimateConclusion === 'repeat';
       components.push({
         kind: 'gallery', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr, items,
-        detail: [`${n.clazz === 'Stack' ? 'Card stack' : n.clazz} of ${items.length}`, 'swipeable', auto, n.loop ? 'loops' : ''].filter(Boolean).join(', '),
+        detail: [`${GALLERY_NAME[n.clazz] || n.clazz} of ${items.length}`, n.clazz === 'Transitions' ? '' : 'swipeable', auto, loops ? 'loops' : ''].filter(Boolean).join(', '),
       });
       gal = { id: n.localId, name: n.name, items };
     } else if (n.clazz === 'CustomCode' && !MEASURE.test(`${n.name} ${path.join(' ')}`)) {
       components.push({ kind: 'custom-code', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr, detail: 'Custom code widget' });
+    } else if (n.clazz && WIDGETS[n.clazz]) {
+      components.push({ kind: 'widget', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr, detail: WIDGETS[n.clazz](n) });
     } else if (n.clazz === 'Video') {
       components.push({
         kind: 'video', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr,
@@ -129,5 +148,15 @@ export function extractMechanics(units) {
     for (const [k, v] of Object.entries(n)) if (k !== 'triggers' && v && typeof v === 'object') walk(v, here, scr, gal);
   };
   walk(units, [], null, null);
+  // Custom swipe code (e.g. a "swipeDetector" widget) has no trigger of its own,
+  // so offer the swipe itself: the viewer drags the ad left or right.
+  const swipeCode = components.find((c) => c.kind === 'custom-code' && /swipe/i.test(c.name));
+  if (swipeCode) {
+    for (const dir of ['left', 'right']) actions.unshift({
+      id: `${swipeCode.id}-${dir}`, name: swipeCode.name, clazz: 'CustomCode', trigger: `swipe-${dir}`, when: `Swipe ${dir}`,
+      user: true, leaves: false, does: [`moves the ad ${dir === 'left' ? 'on to the next' : 'back to the previous'} section (custom code)`], labels: [],
+      where: swipeCode.where, screen: swipeCode.screen, gallery: null,
+    });
+  }
   return { components, actions };
 }

@@ -6,6 +6,7 @@
 //   node collect.mjs --creative 479dd40b [...]       one or more creatives
 //   node collect.mjs --recent 10                     full sync of the N most recently modified campaigns
 //   node collect.mjs --click-points                  click points for synced creatives that have none (one request each)
+//   node collect.mjs --trees                         object trees (and click points) for synced creatives without a saved tree
 //   options: --rate 1 (requests per second, default 1)
 import { openDb } from './db.mjs';
 import { Celtra } from './celtra.mjs';
@@ -44,7 +45,18 @@ if (flag('click-points')) {
     console.log(`${k.id}  ${rows.filter((r) => r.kind === 'click-through').length} click-throughs, ${rows.filter((r) => r.kind === 'interaction').length} interactions  ${k.name}`);
   }
 }
-if (!ids.length && !flag('index') && !flag('click-points') && !listAfter('creative').length) {
+// --trees: save the object tree (and refresh click points) for synced creatives that have no tree yet.
+if (flag('trees')) {
+  const todo = db.prepare(`SELECT k.id, k.name FROM creatives k
+    WHERE (SELECT status FROM captures x WHERE x.creative_id = k.id ORDER BY x.id DESC LIMIT 1) = 'replay_ok'
+      AND NOT EXISTS (SELECT 1 FROM creative_units u WHERE u.creative_id = k.id)`).all();
+  console.log(`${todo.length} creatives without a saved tree.`);
+  for (const k of todo) {
+    try { await celtra.syncClickPoints(db, k.id); console.log(`${k.id}  saved  ${k.name}`); }
+    catch (e) { console.log(`${k.id}  FAILED ${e.message.slice(0, 120)}`); }
+  }
+}
+if (!ids.length && !flag('index') && !flag('click-points') && !flag('trees') && !listAfter('creative').length) {
   console.error('Pass --index, --campaign, --creative or --recent.');
   process.exit(1);
 }

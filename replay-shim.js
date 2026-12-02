@@ -242,15 +242,75 @@
       layer?.querySelectorAll('.hs').forEach((b) => b.remove());
       if (!raf) raf = requestAnimationFrame(draw);
     } else if (e.data.type === 'rp-hotspots-focus') focus = e.data.id ?? null;
-    else if (e.data.type === 'rp-hotspots-run') run(e.data.id, e.data.trigger || 'tap', e.data.gallery, e.data.index);
+    else if (e.data.type === 'rp-hotspots-run') {
+      const { id } = e.data;
+      run(id, e.data.trigger || 'tap', e.data.gallery, e.data.index).catch((err) => {
+        try { parent.postMessage({ type: 'rp-run-result', id, ok: false, note: String(err && err.message || err).slice(0, 140) }, '*'); } catch {}
+      });
+    }
   });
 
   // Run a click point the way a viewer would set it off: Celtra's own object
   // fires its trigger (tap, gallery item focus, ...) and runs its actions.
   // Click-throughs and trackers are caught by the patches above, as usual.
+  // A real-looking drag inside the ad: mouse down, moves, up, in the ad's own
+  // frame. Celtra turns mouse into touch, and custom swipe code (e.g. Grand
+  // Seiko's swipeDetector) listens for mouse drags, so this swipes like a viewer.
+  const adFrame = () => {
+    const look = (w) => {
+      try {
+        if (w.document.querySelector('.celtra-screen')) return w;
+        for (let i = 0; i < w.frames.length; i++) { const r = look(w.frames[i]); if (r) return r; }
+      } catch {}
+      return null;
+    };
+    return look(window);
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const drag = async (dir) => {
+    const w = adFrame();
+    if (!w) return false;
+    // The screen showing now (others are in the page at zero size).
+    const screenEl = [...w.document.querySelectorAll('.celtra-screen')]
+      .map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => b[1].width * b[1].height - a[1].width * a[1].height)[0]?.[0];
+    if (!screenEl) return false;
+    const r = screenEl.getBoundingClientRect();
+    const y = r.top + r.height * 0.4;
+    // A short, unhurried drag (35% of the width over half a second), so swipe
+    // code with momentum moves one section, not several.
+    const [x0, x1] = dir === 'right' ? [r.left + r.width * 0.3, r.left + r.width * 0.65] : [r.left + r.width * 0.65, r.left + r.width * 0.3];
+    const target = w.document.elementFromPoint(x0, y) || screenEl;
+    const fire = (type, x, el = target) => el.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, view: w, clientX: x, clientY: y, screenX: x, screenY: y, buttons: type === 'mouseup' ? 0 : 1 }));
+    fire('mousedown', x0);
+    for (let i = 1; i <= 24; i++) { await sleep(20); fire('mousemove', x0 + ((x1 - x0) * i) / 24); }
+    await sleep(60);
+    fire('mouseup', x1);
+    return true;
+  };
+  // Is this element horizontally inside the ad's visible area?
+  const inView = (el) => {
+    const r = el.getBoundingClientRect(), vw = el.ownerDocument.defaultView.innerWidth;
+    return r.width > 0 && r.left > -r.width / 2 && r.right < vw + r.width / 2;
+  };
+
   // A gallery row swipes the gallery itself (next card, or straight to a card),
   // so its own item-in-view triggers fire as they would for a viewer.
-  const run = (id, trigger, galleryId, itemIndex) => {
+  const run = async (id, trigger, galleryId, itemIndex) => {
+    if (trigger === 'swipe-left' || trigger === 'swipe-right') {
+      const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
+      const adEl = document.querySelector('.ad-placeholder');
+      if (adEl) { adEl.scrollIntoView({ block: 'start', behavior: 'instant' }); await sleep(300); }
+      return reply(await drag(trigger === 'swipe-right' ? 'right' : 'left'), 'The ad has not loaded yet.');
+    }
+    // A gallery sitting in a section that is off to the side: swipe the ad
+    // across (as a viewer would) until the gallery is in view, then move it on.
+    if (galleryId != null) {
+      const g = findEl(galleryId);
+      if (g && !inView(g)) {
+        document.querySelector('.ad-placeholder')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        for (let i = 0; i < 4 && !inView(g); i++) { await drag(g.getBoundingClientRect().left < 0 ? 'right' : 'left'); await sleep(900); }
+      }
+    }
     const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
     const gEl = galleryId != null ? findEl(galleryId) : null;
     const el = gEl || findEl(id);

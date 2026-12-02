@@ -594,13 +594,25 @@ export function creativeView(db, id, replay) {
 // video, the actions a viewer can take (each runnable in the preview), and what
 // happens on its own. Leaving the ad is in the Click-throughs card instead.
 function interactionsCard(mech) {
-  const icon = { gallery: 'cards', 'custom-code': 'code', video: 'player-play' };
-  const parts = mech.components.map((c) => `<div class="d-flex gap-2 py-1"><i class="ti ti-${icon[c.kind]} mt-1 text-secondary"></i><div>
-      <span class="fw-medium">${esc(c.name)}</span>${c.where ? ` <span class="text-secondary small">in ${esc(c.where)}</span>` : ''}
-      <div class="small text-secondary">${esc(c.detail)}</div></div></div>`).join('');
+  const icon = { gallery: 'cards', 'custom-code': 'code', video: 'player-play', widget: 'puzzle' };
+  // Repeats of the same thing (e.g. nine rotating images) collapse into one line.
+  const groups = new Map();
+  for (const c of mech.components) {
+    const key = `${c.kind}|${c.detail}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(c);
+  }
+  const parts = [...groups.values()].map((cs) => {
+    const c = cs[0];
+    const title = cs.length > 1 ? `${cs.length} × ${c.detail.split(',')[0]}` : c.name;
+    const names = cs.length > 1 ? cs.map((x) => x.name).join(', ') : '';
+    return `<div class="d-flex gap-2 py-1"><i class="ti ti-${icon[c.kind] || 'point'} mt-1 text-secondary"></i><div>
+      <span class="fw-medium">${esc(title)}</span>${c.where && cs.length === 1 ? ` <span class="text-secondary small">in ${esc(c.where)}</span>` : ''}
+      <div class="small text-secondary">${esc(cs.length > 1 ? c.detail.split(',').slice(1).join(',').trim() || c.detail : c.detail)}${names ? `<div class="text-truncate-2" title="${esc(names)}">${esc(names)}</div>` : ''}</div></div></div>`;
+  }).join('');
   const user = mech.actions.filter((a) => a.user && !a.leaves);
   const auto = mech.actions.filter((a) => !a.user && !a.leaves);
-  const galleries = mech.components.filter((c) => c.kind === 'gallery');
+  const galleries = mech.components.filter((c) => c.kind === 'gallery' && c.clazz !== 'Transitions');
   const row = (a) => {
     const attrs = a.gallery ? `data-gallery="${esc(a.gallery.id)}" data-index="${a.gallery.index}"` : '';
     return `<tr data-cp="${esc(a.id)}" data-trigger="${esc(a.trigger)}" ${attrs} title="Click to run it in the preview">
