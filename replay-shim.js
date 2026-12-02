@@ -304,6 +304,10 @@
       layer?.querySelectorAll('.hs').forEach((b) => b.remove());
       if (!raf) raf = requestAnimationFrame(draw);
     } else if (e.data.type === 'rp-hotspots-focus') focus = e.data.id ?? null;
+    else if (e.data.type === 'rp-show-ad') {
+      // After a reset: scroll the ad into view as soon as it is on the page.
+      (async () => { for (let i = 0; i < 50; i++) { const a = document.querySelector('.ad-placeholder'); if (a && adFrame()) { showInFrame(a); await sleep(600); showInFrame(a); return; } await sleep(200); } })();
+    }
     else if (e.data.type === 'rp-hotspots-run') {
       const { id } = e.data;
       run(id, e.data.trigger || 'tap', e.data.gallery, e.data.index, e.data.content).catch((err) => {

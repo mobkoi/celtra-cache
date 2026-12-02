@@ -157,7 +157,19 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   });
   trackers.addEventListener('change', () => list.querySelectorAll('.mk-log-tracker').forEach((li) => { li.hidden = !trackers.checked; }));
   document.getElementById('rp-log-clear').addEventListener('click', () => { list.textContent = ''; empty.hidden = false; });
-  pv.addEventListener('load', () => window.mkLog('load', 'Preview loaded', 'The ad starts from the beginning.'));
+  // Reset: restart the ad from the saved recording, then scroll it into view once it is ready.
+  let resetting = false;
+  document.getElementById('pv-reset')?.addEventListener('click', () => {
+    resetting = true;
+    window.mkLog('load', 'Reset', 'The ad starts again from the beginning.');
+    pv.src = pv.src;
+  });
+  pv.addEventListener('load', () => {
+    if (!resetting) return window.mkLog('load', 'Preview loaded', 'The ad starts from the beginning.');
+    resetting = false;
+    // After the page has loaded (it may jump back to the top as it does), scroll the ad into view.
+    setTimeout(() => pv.contentWindow.postMessage({ type: 'rp-show-ad' }, '*'), 500);
+  });
 })();
 // Click point overlay on the creative preview (drawn by the replay shim).
 (() => {
@@ -660,7 +672,7 @@ export function creativeView(db, id, replay) {
       </div>
     </div>
     <div class="col-12 col-lg-5"><div class="card sticky-preview mk-pv-card"><div class="card-header"><h3 class="card-title">Preview</h3>
-        ${replay ? `<div class="card-actions d-flex gap-2">${hotspots.length ? `<button class="btn btn-sm" id="cp-toggle" aria-pressed="false" title="Outline every click point on the preview"><i class="ti ti-pointer me-1"></i>Click points</button>` : ''}<button class="btn btn-sm btn-icon" title="Reload the preview from the start" aria-label="Reload the preview" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh"></i></button></div>` : ''}</div>
+        ${replay ? `<div class="card-actions d-flex gap-2">${hotspots.length ? `<button class="btn btn-sm" id="cp-toggle" aria-pressed="false" title="Outline every click point on the preview"><i class="ti ti-pointer me-1"></i>Click points</button>` : ''}<button class="btn btn-sm" id="pv-reset" type="button" title="Start the ad again from the beginning, already scrolled into view"><i class="ti ti-rotate me-1"></i>Reset</button></div>` : ''}</div>
       <div class="card-body">
         <div class="mk-phone-wrap"><div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div></div>
         ${replay ? `<div class="text-secondary small text-center mt-2">Scroll inside the phone to reveal the ad.</div>` : ''}
