@@ -189,6 +189,30 @@ A creative's file list in Celtra includes files that nothing in the ad uses. The
 - **In tagging:** tagging only sends images the ad uses, which nearly halved Bulgari's input tokens. It also checks each image's real type from its bytes, because one Bulgari file was served as a JPEG but is not one.
 - **Pre-fetch:** the pre-fetch step still saves unused files, so the archive keeps everything the creative held.
 
+### Click points
+
+`GET /api/creatives/{id}?fields=units` returns a creative's full object tree, which is what the Celtra editor works from (86 KB for Grand Seiko). `clickpoints.mjs` walks it and keeps every object with a trigger, recording:
+
+- **Trigger:** what fires it, e.g. tap, item in view, video complete.
+- **Actions:** e.g. `goToURL` with its URL and report label, or `trackCustomEvent` with its label.
+- **Kind:** click-through, interaction, or another behaviour such as play or sound.
+- **Position:** its box within its container, as the editor shows it. Positions are not combined into screen positions: containers can be wider than the screen (275% for Grand Seiko's sections) and move as the ad is swiped.
+- **Hidden at start:** whether the object begins hidden.
+
+The `creativeClickEvents`, `destinationEvents` and `trackingEvents` fields list the same labels, but without objects, positions or URLs.
+
+- **Storage:** click points are stored in `click_points`. The daily task fetches them after each successful save, at one request per creative. `node collect.mjs --click-points` backfills saved creatives: 25 creatives took 25 requests and 25 seconds.
+- **Click counts:** counts come from Cube's `creative_engagements`, by creative name and event name, and are matched to labels after normalising (`clickSiteImg9-Panel2` is `Image 9 - Panel 2`). They are stored in `click_stats` as a snapshot. The app has no Cube access, so the snapshot is refreshed by hand for now.
+- **Cube coverage:** coverage is thin for the archive. Of the 25 saved creatives, only Nike's served copy is in Cube ("…PGMISCRL…", 1.53 million views), and all 19 of its events match a click point, e.g. Click Footer 505 clicks. The app looks up the creative's name and its "PG" twin.
+- **Creative page:** the Click points panel lists click-throughs and interactions with trigger, position and destination, plus clicks and rate where Cube has them. It flags click-throughs to a different site than the rest as "possibly a leftover", e.g. Grand Seiko's tiffany.com and mobkoi.com clicks.
+
+### 20-creative sample, 2026-12-02
+
+`sample.mjs` picked 20 random live campaigns from 2019 to 2026, one mobile-web creative each, using 61 API requests. All 20 were saved and passed the offline check. Tagging all 20 with Claude Haiku 5.5 cost $0.021.
+
+- **Sensitive flags:** they worked where expected: alcohol on The Macallan, trading on BlackRock iShares.
+- **Verticals:** most were right. One clear miss: The Macallan was tagged "Beauty-Other" although its subcategory is "Whisky".
+
 ### Video recordings of creatives (deferred 2026-12-02)
 
 No video of each creative in action is made yet: the scroll, taps and autoplay. That was deferred because it can be done later, offline. Playwright can record the replay's scripted session from the saved copy, with no request to Celtra, so saved creatives can get videos at any time. Interscrollers and autoplay video would record well. Creatives that need specific taps or swipes need a scripted session to show their best part. Mobkoi branding and client usage rights are separate steps (see [[creative-and-asset-library]]).

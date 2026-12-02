@@ -2,6 +2,7 @@
 // so the app works offline). Nothing here loads anything from Celtra.
 import { existsSync } from 'node:fs';
 import { cardData } from './card-data.mjs';
+import { labelKey } from './clickpoints.mjs';
 
 // ---------- helpers ----------
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -454,6 +455,7 @@ export function creativeView(db, id, replay) {
       <td>${a ? '<span class="badge bg-green-lt">Saved</span>' : '<span class="badge bg-secondary-lt">Not synced</span>'}</td></tr>`;
   }).join('');
 
+  const clicks = clickPointsCard(db, id, m.name);
   const tagRow = db.prepare('SELECT * FROM content_tags WHERE creative_id = ?').get(id);
   const content = tagRow ? contentCard(tagRow) : '';
 
@@ -489,6 +491,7 @@ export function creativeView(db, id, replay) {
         ${(m.destinations || []).length ? `<div class="subheader mt-4 mb-1">Click-through</div>${m.destinations.map((d) => `<div class="small text-break">${esc(d)}</div>`).join('')}` : ''}
       </div></div>
       ${videos}
+      ${clicks}
       ${content}
       <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}${usedN || unusedN ? ` · ${usedN} used in the creative, ${unusedN} unused` : ''}</div></div></div>
         <div class="table-assets"><table class="table table-vcenter card-table table-sm">
@@ -505,6 +508,61 @@ export function creativeView(db, id, replay) {
       </div></div></div>
   </div></div></div>`;
   return layout({ title: m.name, active: 'creatives', body });
+}
+
+// Click points and interactions from the creative's Celtra object tree, with
+// clicks and views from Cube where a click point's label matches a reported one.
+function clickPointsCard(db, id, creativeName) {
+  const pts = db.prepare('SELECT * FROM click_points WHERE creative_id = ? ORDER BY rowid').all(id);
+  if (!pts.length) return '';
+  // Cube reports by creative name. The copy that served is often a "PG" twin of
+  // the archived creative (e.g. " - PGMISCRL - " for " - MISCRL - "), so try both.
+  const twins = [creativeName, String(creativeName).replace(/ - (MISCRL|FS|MINT|DMPU|UNIBANNER|Display) - /, ' - PG$1 - ')];
+  const statsRows = db.prepare(`SELECT * FROM click_stats WHERE creative_name IN (?, ?) ORDER BY clicks DESC`).all(...twins);
+  const statsName = statsRows[0]?.creative_name;
+  const stats = statsRows.filter((s) => s.creative_name === statsName);
+  const statByKey = new Map(stats.map((s) => [labelKey(s.pretty_name), s]));
+  const used = new Set();
+  const statFor = (label) => { const s = label && statByKey.get(labelKey(label)); if (s) used.add(s.pretty_name); return s; };
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  const throughs = pts.filter((p) => p.kind === 'click-through');
+  const hostCount = {};
+  for (const p of throughs) hostCount[host(p.url)] = (hostCount[host(p.url)] || 0) + 1;
+  const mainHost = Object.entries(hostCount).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const where = (p) => (p.width_pct != null ? `${p.width_pct}% × ${p.height_pct}% at ${p.left_pct}%, ${p.top_pct}%` : '');
+  const numCell = (s) => (s ? `<td class="text-end text-nowrap">${num(s.clicks)}</td><td class="text-end text-secondary text-nowrap">${s.views ? `${((100 * s.clicks) / s.views).toFixed(2)}%` : ''}</td>` : '<td class="text-end text-secondary">—</td><td></td>');
+  const showStats = stats.length > 0;
+  const row = (p) => {
+    const s = statFor(p.label);
+    const odd = p.kind === 'click-through' && mainHost && host(p.url) !== mainHost;
+    // Trigger, position and destination sit under the label, so the table stays narrow.
+    const detail = [p.trigger, where(p) && `${where(p)}${p.parent ? ` in ${p.parent}` : ''}`, p.hidden_initially && 'hidden at start'].filter(Boolean).join(' · ');
+    return `<tr${odd ? ' class="table-warning"' : ''}>
+      <td><span class="fw-medium">${esc(p.label || p.object_name || '')}</span>
+        <div class="small text-secondary">${esc(p.object_clazz)}${p.object_name && p.object_name !== p.label ? ` “${esc(p.object_name)}”` : ''}${detail ? ` · ${esc(detail)}` : ''}</div>
+        ${p.kind === 'click-through' ? `<div class="small">Opens ${esc(host(p.url))}${odd ? ' <span class="badge bg-yellow-lt">Different site, possibly a leftover</span>' : ''}</div>` : ''}</td>
+      ${showStats ? numCell(s) : ''}
+    </tr>`;
+  };
+  const table = (rows) => `<div class="table-responsive"><table class="table table-sm table-vcenter card-table">
+    <thead><tr><th>Click point</th>${showStats ? '<th class="text-end">Clicks</th><th class="text-end">Rate</th>' : ''}</tr></thead>
+    <tbody>${rows.map(row).join('')}</tbody></table></div>`;
+  const inter = pts.filter((p) => p.kind === 'interaction');
+  const other = pts.filter((p) => p.kind === 'behaviour');
+  const views = stats.reduce((m, s) => Math.max(m, s.views || 0), 0);
+  // Render the tables first: matching fills `used`, which the unmatched list needs.
+  const throughTable = throughs.length ? table(throughs) : '';
+  const interTable = inter.length ? table(inter) : '';
+  const unmatched = stats.filter((s) => !used.has(s.pretty_name));
+  const body = `
+    <div class="card-body pb-2"><div class="small text-secondary">${throughs.length} click-throughs, ${inter.length} interactions${other.length ? `, ${other.length} other behaviours (play, sound, animations)` : ''}.
+      ${showStats ? `Clicks from Cube for ${statsName === creativeName ? 'this creative' : `its served copy “${esc(statsName)}”`}, ${num(views)} views (snapshot).` : 'No click counts found in Cube for this creative or a PG copy of it.'}</div></div>
+    ${throughTable ? `<div class="px-3 pb-1 subheader">Click-throughs</div>${throughTable}` : ''}
+    ${interTable ? `<div class="px-3 pt-3 pb-1 subheader">Interactions</div>${interTable}` : ''}
+    ${unmatched.length ? `<div class="card-body pt-2"><details><summary class="small text-secondary">${unmatched.length} reported events not matched to a click point</summary>
+      <div class="small mt-2">${unmatched.map((s) => `<div>${esc(s.pretty_name)}: ${num(s.clicks)}</div>`).join('')}</div></details></div>` : ''}`;
+  return `<div class="card mb-3"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-click me-1"></i>Click points</h3>
+      <div class="card-subtitle">From the creative's object tree in Celtra${showStats ? ', with clicks from Cube' : ''}</div></div></div>${body}</div>`;
 }
 
 // Verticals are stored as the CRM writes them, "Group-Type" (e.g. Watches-Men),

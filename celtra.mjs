@@ -7,6 +7,7 @@ import {
   upsertCampaign, upsertCreative, replaceFiles, upsertAttributeValues, indexCampaign,
   markCampaignSynced, setCreativeExtras, replacePlacements,
 } from './db.mjs';
+import { extractClickPoints } from './clickpoints.mjs';
 
 const envFile = new URL('./.env', import.meta.url).pathname;
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -115,6 +116,22 @@ export class Celtra {
       placement_count: f.placementCount, creative_formats: f.creativeFormats, subfolder_count: (f.subFolderIds || []).length,
     });
     return { name: f.name, creatives: creatives.length, placements: placements.length };
+  }
+
+  // Click points and interactions, from the creative's object tree. One request.
+  async syncClickPoints(db, id) {
+    const c = await this.get(`/creatives/${id}?fields=id,units`);
+    const rows = extractClickPoints(c.units);
+    const at = new Date().toISOString();
+    const ins = db.prepare(`INSERT INTO click_points (creative_id, object_local_id, object_name, object_clazz, trigger, kind, label, url, actions,
+      screen, parent, left_pct, top_pct, width_pct, height_pct, hidden_initially, fetched_at)
+      VALUES (@creative_id, @object_local_id, @object_name, @object_clazz, @trigger, @kind, @label, @url, @actions,
+      @screen, @parent, @left, @top, @width, @height, @hidden_initially, @fetched_at)`);
+    db.transaction(() => {
+      db.prepare('DELETE FROM click_points WHERE creative_id = ?').run(id);
+      for (const r of rows) ins.run({ ...r, creative_id: id, fetched_at: at });
+    })();
+    return rows;
   }
 
   async syncCreative(db, id) {

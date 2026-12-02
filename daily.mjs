@@ -108,6 +108,11 @@ for (const k of toRecord) {
   const rep = await run('replay.mjs', k.id);
   const status = db.prepare('SELECT status FROM captures WHERE creative_id = ? ORDER BY id DESC LIMIT 1').get(k.id)?.status || (rep.code === 0 ? 'recorded' : 'replay_failed');
   recorded.push({ id: k.id, status });
+  // Click points and interactions from the creative's object tree (one request).
+  if (status === 'replay_ok') {
+    try { await celtra.syncClickPoints(db, k.id); }
+    catch (e) { errors.push(`click points ${k.id}: ${e.message.slice(0, 120)}`); }
+  }
   log(`  ${status === 'replay_ok' ? 'synced' : status} ${k.id}  ${k.name}`);
 }
 

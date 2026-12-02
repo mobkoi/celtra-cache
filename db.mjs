@@ -65,6 +65,20 @@ function createLaterTables(db) {
       vertical TEXT, subcategory TEXT, features TEXT, occasions TEXT, audience TEXT, cta_type TEXT, video TEXT, search_text TEXT
     );
 
+    -- Click points and interactions per creative, from its Celtra object tree (clickpoints.mjs).
+    CREATE TABLE IF NOT EXISTS click_points (
+      creative_id TEXT NOT NULL, object_local_id INTEGER, object_name TEXT, object_clazz TEXT, trigger TEXT,
+      kind TEXT, label TEXT, url TEXT, actions TEXT, screen TEXT, parent TEXT,
+      left_pct REAL, top_pct REAL, width_pct REAL, height_pct REAL, hidden_initially INTEGER, fetched_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS click_points_creative ON click_points(creative_id);
+
+    -- Engagement counts per click point and creative name, from Cube's creative_engagements.
+    CREATE TABLE IF NOT EXISTS click_stats (
+      creative_name TEXT NOT NULL, pretty_name TEXT NOT NULL, clicks INTEGER, views INTEGER, fetched_at TEXT,
+      PRIMARY KEY (creative_name, pretty_name)
+    );
+
     -- One row per daily discovery run (daily.mjs).
     CREATE TABLE IF NOT EXISTS runs (
       id                   INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -5,6 +5,7 @@
 //   node collect.mjs --campaign 2c7a13d7 [...]       full sync of one or more campaigns
 //   node collect.mjs --creative 479dd40b [...]       one or more creatives
 //   node collect.mjs --recent 10                     full sync of the N most recently modified campaigns
+//   node collect.mjs --click-points                  click points for synced creatives that have none (one request each)
 //   options: --rate 1 (requests per second, default 1)
 import { openDb } from './db.mjs';
 import { Celtra } from './celtra.mjs';
@@ -33,7 +34,17 @@ for (const id of ids) {
   console.log(`${id}  ${r.creatives} creatives, ${r.placements} placements  ${r.name}`);
 }
 for (const id of listAfter('creative')) console.log(`${id}  ${(await celtra.syncCreative(db, id)).name}`);
-if (!ids.length && !flag('index') && !listAfter('creative').length) {
+// --click-points: fetch click points for synced creatives (passing preview) that have none yet.
+if (flag('click-points')) {
+  const todo = db.prepare(`SELECT k.id, k.name FROM creatives k
+    WHERE (SELECT status FROM captures x WHERE x.creative_id = k.id ORDER BY x.id DESC LIMIT 1) = 'replay_ok'
+      AND NOT EXISTS (SELECT 1 FROM click_points p WHERE p.creative_id = k.id)`).all();
+  for (const k of todo) {
+    const rows = await celtra.syncClickPoints(db, k.id);
+    console.log(`${k.id}  ${rows.filter((r) => r.kind === 'click-through').length} click-throughs, ${rows.filter((r) => r.kind === 'interaction').length} interactions  ${k.name}`);
+  }
+}
+if (!ids.length && !flag('index') && !flag('click-points') && !listAfter('creative').length) {
   console.error('Pass --index, --campaign, --creative or --recent.');
   process.exit(1);
 }
