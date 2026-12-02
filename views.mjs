@@ -69,7 +69,7 @@ export function layout({ title, active = '', q = '', body, extraHead = '' }) {
 .cp-key{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;border:2px solid}
 .cp-key.ct{border-color:#FF8686;background:rgba(255,134,134,.35)}.cp-key.ia{border-color:#A7A9FF;background:rgba(167,169,255,.35);border-style:dashed}
 #cp-toggle[aria-pressed=true]{background:var(--tblr-primary);color:var(--tblr-primary-fg);border-color:var(--tblr-primary)}
-tr[data-cp]{cursor:default}tr[data-cp].cp-on td{background:var(--tblr-bg-surface-secondary)}
+tr[data-cp]{cursor:pointer}.cp-run{opacity:.35;font-size:.8em}tr[data-cp]:hover .cp-run{opacity:1}tr[data-cp].cp-on td{background:var(--tblr-bg-surface-secondary)}
 </style>${extraHead}
 </head><body>
 <div class="page">
@@ -117,6 +117,24 @@ const SCRIPTS = `<script>
   document.querySelectorAll('tr[data-cp]').forEach((tr) => {
     tr.addEventListener('mouseenter', () => { if (!on) btn.click(); tr.classList.add('cp-on'); send({ type: 'rp-hotspots-focus', id: tr.dataset.cp }); });
     tr.addEventListener('mouseleave', () => { tr.classList.remove('cp-on'); send({ type: 'rp-hotspots-focus', id: null }); });
+    // Clicking a row runs that click point in the preview.
+    tr.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      if (!on) btn.click();
+      const label = tr.querySelector('.fw-medium').textContent.trim();
+      status.className = 'small text-center mt-2 text-secondary';
+      status.textContent = 'Running ' + label + '…';
+      pending = label;
+      send({ type: 'rp-hotspots-run', id: tr.dataset.cp, trigger: tr.dataset.trigger });
+      if (innerWidth < 768) pv.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+  });
+  const status = document.getElementById('cp-status');
+  let pending = '';
+  addEventListener('message', (e) => {
+    if (e.source !== pv.contentWindow || !e.data || e.data.type !== 'rp-run-result') return;
+    status.className = 'small text-center mt-2 ' + (e.data.ok ? 'text-secondary' : 'text-danger');
+    status.textContent = e.data.ok ? 'Ran ' + pending + ' in the preview.' : e.data.note;
   });
 })();
 (() => {
@@ -535,9 +553,10 @@ export function creativeView(db, id, replay) {
     <div class="col-md-5"><div class="card sticky-preview"><div class="card-header"><h3 class="card-title">Preview</h3>
         ${replay ? `<div class="card-actions d-flex gap-2">${hotspots.length ? `<button class="btn btn-sm" id="cp-toggle" aria-pressed="false"><i class="ti ti-pointer me-1"></i>Show click points</button>` : ''}<button class="btn btn-sm" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh me-1"></i>Reload</button></div>` : ''}</div>
       <div class="card-body">
-        <div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div>
+        <div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div>
         ${replay ? `<div class="text-secondary small text-center mt-2">Scroll inside the phone to reveal the ad. Clicks show a message instead of leaving.</div>` : ''}
         ${replay && hotspots.length ? `<div id="cp-legend" class="small text-secondary text-center mt-2" hidden><span class="cp-key ct"></span>Click-through <span class="cp-key ia ms-2"></span>Interaction · <span id="cp-count">0</span> of ${hotspots.length} on screen now. Others appear as the ad scrolls, animates or changes screen.</div>
+        <div id="cp-status" class="small text-center mt-2" role="status"></div>
         <script type="application/json" id="cp-data">${JSON.stringify(hotspots).replace(/</g, '\\u003c')}</script>` : ''}
         ${check ? `<div class="mt-3 pt-3 border-top"><div class="subheader mb-1">Offline check</div>${check}</div>` : ''}
         ${replay ? `<div class="mt-2 small text-secondary">Recorded ${esc(replay.recording.recorded)} · ${replay.recording.requests} requests · ${mb(replay.recording.bytes)}</div>` : ''}
@@ -573,8 +592,8 @@ function clickPointsCard(db, id, creativeName) {
     const odd = p.kind === 'click-through' && mainHost && host(p.url) !== mainHost;
     // Trigger, position and destination sit under the label, so the table stays narrow.
     const detail = [p.trigger, where(p) && `${where(p)}${p.parent ? ` in ${p.parent}` : ''}`, p.hidden_initially && 'hidden at start'].filter(Boolean).join(' · ');
-    return `<tr data-cp="${esc(p.object_local_id)}"${odd ? ' class="table-warning"' : ''}>
-      <td><span class="fw-medium">${esc(p.label || p.object_name || '')}</span>
+    return `<tr data-cp="${esc(p.object_local_id)}" data-trigger="${esc(p.trigger || 'tap')}" title="Click to run it in the preview"${odd ? ' class="table-warning"' : ''}>
+      <td><span class="fw-medium"><i class="ti ti-player-play cp-run me-1"></i>${esc(p.label || p.object_name || '')}</span>
         <div class="small text-secondary">${esc(p.object_clazz)}${p.object_name && p.object_name !== p.label ? ` “${esc(p.object_name)}”` : ''}${detail ? ` · ${esc(detail)}` : ''}</div>
         ${p.kind === 'click-through' ? `<div class="small">Opens ${esc(host(p.url))}${odd ? ' <span class="badge bg-yellow-lt">Different site, possibly a leftover</span>' : ''}</div>` : ''}</td>
       ${showStats ? numCell(s) : ''}

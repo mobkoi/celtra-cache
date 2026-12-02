@@ -101,7 +101,15 @@
   // Patch a window (the top page or a same-origin ad frame).
   const patch = (w) => {
     try {
-      if (!w || w.__replayPatched) return;
+      if (!w) return;
+      // Celtra's runtime opens every click-through through its adapter's
+      // openBrowser. Inside another page (the catalog) it would set
+      // window.top.location, which this page cannot catch, so catch it here.
+      if (w.SDKAdapter && w.SDKAdapter.prototype && !w.SDKAdapter.prototype.__rpPatched) {
+        w.SDKAdapter.prototype.__rpPatched = true;
+        w.SDKAdapter.prototype.openBrowser = function (url, newWindow) { onClickThrough(String(url || ''), newWindow ? 'new window' : 'same window'); };
+      }
+      if (w.__replayPatched) return;
       w.__replayPatched = true;
       w.open = (url) => {
         onClickThrough(String(url || ''), 'new window');
@@ -234,7 +242,30 @@
       layer?.querySelectorAll('.hs').forEach((b) => b.remove());
       if (!raf) raf = requestAnimationFrame(draw);
     } else if (e.data.type === 'rp-hotspots-focus') focus = e.data.id ?? null;
+    else if (e.data.type === 'rp-hotspots-run') run(e.data.id, e.data.trigger || 'tap');
   });
+
+  // Run a click point the way a viewer would set it off: Celtra's own object
+  // fires its trigger (tap, gallery item focus, ...) and runs its actions.
+  // Click-throughs and trackers are caught by the patches above, as usual.
+  const run = (id, trigger) => {
+    const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
+    const el = findEl(id);
+    const obj = el && el.behavior;
+    if (!obj || typeof obj.fireTriggers !== 'function') return reply(false, 'The ad has not loaded this object yet. Scroll the ad into view and try again.');
+    // Bring the ad into view first, so the result can be seen.
+    if (!place(el)) {
+      let w = el.ownerDocument.defaultView, fe = null;
+      while (w && w !== window) { fe = w.frameElement; w = w.parent; }
+      (document.querySelector('.ad-placeholder') || fe)?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+    focus = id;
+    setTimeout(() => {
+      try { obj.fireTriggers(trigger); reply(true); }
+      catch (err) { reply(false, String(err && err.message || err).slice(0, 140)); }
+      setTimeout(() => { if (String(focus) === String(id)) focus = null; }, 1500);
+    }, place(el) ? 0 : 400);
+  };
 
   window.addEventListener('DOMContentLoaded', () => show('Offline replay', 'Click-throughs and trackers are shown here, not sent.', 'event', 4000));
 })();
