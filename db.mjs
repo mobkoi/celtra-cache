@@ -49,6 +49,14 @@ function migrate(db) {
     );
     CREATE INDEX IF NOT EXISTS placements_campaign ON placements(campaign_id);
 
+    -- AI content tags per creative (tag.mjs).
+    CREATE TABLE IF NOT EXISTS content_tags (
+      creative_id TEXT PRIMARY KEY, model TEXT, tagged_at TEXT, brand TEXT, product_category TEXT, iab_category TEXT,
+      market_tier TEXT, sensitive TEXT, summary TEXT, confidence TEXT, tags_json TEXT,
+      images_sent INTEGER, input_tokens INTEGER, output_tokens INTEGER, cost_usd REAL, stop_reason TEXT,
+      vertical TEXT, subcategory TEXT, features TEXT, occasions TEXT, audience TEXT, cta_type TEXT, video TEXT, search_text TEXT
+    );
+
     -- One row per daily discovery run (daily.mjs).
     CREATE TABLE IF NOT EXISTS runs (
       id                   INTEGER PRIMARY KEY AUTOINCREMENT,

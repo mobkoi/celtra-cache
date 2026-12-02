@@ -202,6 +202,24 @@ Run on the 5 synced creatives:
   - For Grand Seiko it named "Spring Drive" and "UFA" watches, which may not be in the creative. The prompt should forbid naming products that are not visible.
 - **Coverage:** no sensitive categories appeared in this set, so the gambling and alcohol flags are untested. They need a test on known gambling and alcohol creatives.
 
+**Second pass, same day:**
+
+- **Prompt:** the prompt now tells the model the host page is not part of the ad, and forbids naming products that are not written in the creative. Products are now described from what is visible, for example "steel watch with pale icy-blue textured dial", with no invented model names. Host-page labels such as "ADVERTISEMENT" are also removed in code. Bulgari's small "Tap and hold to discover the collection" line is still missed at effort low, medium and high. Higher effort cost up to twice as much and did not help, so effort stays at low.
+- **Granular tags:** tags are now built around what Sales ask for in #askcreative (from the [[creative-and-asset-library]] brief): sectors such as sneakers, sports betting and luxury jewellery; mechanics such as gamification, shade swatches, lead-gen forms and add to basket; and vertical video. Every creative gets:
+  - **Vertical:** from the CRM's category list, the same values the Looker Creative Dashboard uses, for example `Jewellery-Ring` or `Entertainment-Gambling`.
+  - **Subcategory:** free text, for example "Fine jewellery bracelets".
+  - **Features and mechanics:** Celtra's creative types plus Catcher Game, Lead Gen Form, Shade Swatches, Scratch Card and Calendar Save.
+  - **Occasions:** for example Christmas & Holiday Season or Awards Season.
+  - **Audience, call-to-action type, video orientation, people shown, talent named, colours and language.**
+  - **8 to 15 search keywords.**
+- **Cost:** the larger schema raised the cost to about $0.0012 per creative, about $62 per 50,000.
+- **Misses seen:** one Platoon creative was tagged "Scratch Card", and Grand Seiko's gallery was tagged "Swipe to Like". Brand names still appear in keywords.
+- **In the app:**
+  - **Text search:** the Creatives search matches every word against names and AI tags, so "gold bracelet" finds Bulgari.
+  - **AI filters:** vertical, feature, occasion, market tier, audience, video and sensitive content, each with counts.
+  - **Cards:** creative cards show the AI subcategory and tier.
+  - **Content card:** each creative page has a Content card with the summary, tag chips that link to filtered searches, products, copy and keywords. It is labelled as AI tags to check before sharing.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.

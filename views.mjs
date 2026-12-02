@@ -259,33 +259,45 @@ export function creativesView(db, u) {
   const f = {
     q: (u.searchParams.get('q') || '').trim(), type: u.searchParams.get('type') || '', format: u.searchParams.get('format') || '',
     kpi: u.searchParams.get('kpi') || '', sector: u.searchParams.get('sector') || '', state: u.searchParams.get('state') || '',
-    archived: u.searchParams.get('archived') || '',
+    archived: u.searchParams.get('archived') || '', vertical: u.searchParams.get('vertical') || '', feature: u.searchParams.get('feature') || '',
+    occasion: u.searchParams.get('occasion') || '', tier: u.searchParams.get('tier') || '', audience: u.searchParams.get('audience') || '',
+    sensitive: u.searchParams.get('sensitive') || '', video: u.searchParams.get('video') || '',
   };
   const page = Math.max(1, Number(u.searchParams.get('page') || 1));
   const per = 24;
   const OK = `EXISTS (SELECT 1 FROM captures x WHERE x.creative_id = k.id AND x.id = (SELECT MAX(id) FROM captures WHERE creative_id = k.id) AND x.status = 'replay_ok')`;
   const conds = (skip) => {
     const w = [], p = {};
-    if (f.q && skip !== 'q') { w.push('(k.name LIKE @q OR c.name LIKE @q)'); p.q = `%${f.q}%`; }
-    for (const [key, col] of [['type', 'k.creative_type'], ['format', 'k.format'], ['kpi', 'k.kpi'], ['sector', 'c.sector']]) {
+    // Every word must match the creative or campaign name or the AI tags (brand, categories, copy, keywords).
+    if (f.q && skip !== 'q') f.q.toLowerCase().split(/\s+/).filter(Boolean).forEach((word, i) => {
+      w.push(`(lower(k.name) LIKE @q${i} OR lower(c.name) LIKE @q${i} OR t.search_text LIKE @q${i})`); p[`q${i}`] = `%${word}%`;
+    });
+    for (const [key, list] of [['feature', 't.features'], ['occasion', 't.occasions'], ['sensitive', 't.sensitive']]) {
+      if (f[key] && skip !== key) { w.push(`EXISTS (SELECT 1 FROM json_each(COALESCE(${list}, '[]')) WHERE value = @${key})`); p[key] = f[key]; }
+    }
+    for (const [key, col] of [['type', 'k.creative_type'], ['format', 'k.format'], ['kpi', 'k.kpi'], ['sector', 'c.sector'],
+      ['vertical', 't.vertical'], ['tier', 't.market_tier'], ['audience', 't.audience'], ['video', 't.video']]) {
       if (f[key] && skip !== key) { if (f[key] === '(none)') w.push(`${col} IS NULL`); else { w.push(`${col} = @${key}`); p[key] = f[key]; } }
     }
     if (f.state && skip !== 'state') w.push(f.state === 'synced' ? OK : `NOT ${OK}`);
     if (skip !== 'archived') w.push(f.archived === 'yes' ? 'k.is_archived = 1' : f.archived === 'all' ? '1=1' : 'COALESCE(k.is_archived, 0) = 0');
     return { where: w.length ? `WHERE ${w.join(' AND ')}` : '', p };
   };
-  const FROM = 'FROM creatives k LEFT JOIN campaigns c ON c.id = k.campaign_id';
+  const FROM = 'FROM creatives k LEFT JOIN campaigns c ON c.id = k.campaign_id LEFT JOIN content_tags t ON t.creative_id = k.id';
   const count = (expr, skip) => { const { where, p } = conds(skip); return db.prepare(`SELECT COALESCE(${expr}, '(none)') v, COUNT(*) n ${FROM} ${where} GROUP BY 1 ORDER BY n DESC`).all(p); };
+  // Counts for a list-valued tag (JSON array), e.g. features: one count per value.
+  const countList = (col, skip) => { const { where, p } = conds(skip); return db.prepare(`SELECT j.value v, COUNT(*) n ${FROM}, json_each(COALESCE(${col}, '[]')) j ${where} GROUP BY 1 ORDER BY n DESC`).all(p); };
+  const tagged = (rows) => rows.filter((x) => x.v !== '(none)');
   const { where, p } = conds();
   const total = db.prepare(`SELECT COUNT(*) n ${FROM} ${where}`).get(p).n;
-  const rows = db.prepare(`SELECT k.*, c.name campaign_name, c.sector, ${OK} preview_ok,
+  const rows = db.prepare(`SELECT k.*, c.name campaign_name, c.sector, ${OK} preview_ok, t.subcategory ai_subcategory, t.market_tier ai_tier,
       (SELECT COUNT(*) FROM files fl WHERE fl.creative_id = k.id) file_n ${FROM} ${where}
     ORDER BY preview_ok DESC, k.modified_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`).all(p);
   const base = { ...f };
 
   const results = `<div id="results">
     <div class="d-flex align-items-center mb-3"><div><h3 class="m-0">${num(total)} ${total === 1 ? 'creative' : 'creatives'}</h3>
-      <div class="text-secondary small">${f.q ? `matching “${esc(f.q)}” in creative or campaign name · ` : ''}synced first, then most recently modified</div></div>
+      <div class="text-secondary small">${f.q ? `matching “${esc(f.q)}” in names and content tags · ` : ''}synced first, then most recently modified</div></div>
       ${pager(page, per, total, base)}</div>
     <div class="row row-cards">${rows.map((k) => `
       <div class="col-sm-6 col-xl-4 col-xxl-3"><a class="card card-creative card-link-cover h-100" href="/creatives/${esc(k.id)}">
@@ -293,12 +305,24 @@ export function creativesView(db, u) {
         <div class="card-body p-3 d-flex flex-column gap-1">
           <div class="fw-medium text-truncate-2" title="${esc(k.name)}">${esc(k.name)}</div>
           <div class="small text-secondary text-truncate" title="${esc(k.campaign_name)}">${esc(k.campaign_name || '')}</div>
+          ${k.ai_subcategory ? `<div class="small"><i class="ti ti-sparkles text-purple me-1" title="AI tag"></i>${esc(k.ai_subcategory)}${k.ai_tier && k.ai_tier !== 'Unknown' ? ` · ${esc(k.ai_tier)}` : ''}</div>` : ''}
           <div class="d-flex flex-wrap gap-1 mt-1">${k.creative_type ? `<span class="badge bg-indigo-lt">${esc(k.creative_type)}</span>` : '<span class="badge bg-yellow-lt">Untagged</span>'}${k.format ? `<span class="badge bg-secondary-lt">${esc(k.format)}</span>` : ''}${k.kpi ? `<span class="badge bg-teal-lt">${esc(k.kpi)}</span>` : ''}${k.is_archived ? '<span class="badge bg-secondary-lt">Archived</span>' : ''}</div>
           <div class="mt-auto pt-2">${previewBadge(k.preview_ok)}</div>
         </div></a></div>`).join('') || `<div class="col-12"><div class="empty"><div class="empty-icon"><i class="ti ti-search"></i></div><p class="empty-title">No creatives match</p><p class="empty-subtitle text-secondary">Creatives appear here once their campaign's details are synced.</p></div></div>`}
     </div>
     <div class="d-flex mt-3">${pager(page, per, total, base)}</div>
   </div>`;
+  const SENSITIVE_LABEL = { gambling: 'Gambling', alcohol: 'Alcohol', tobacco_or_vaping: 'Tobacco or vaping', pharma_or_health_claims: 'Pharma or health claims', financial_trading_or_crypto: 'Trading or crypto', adult: 'Adult', political: 'Political' };
+  const aiFacetList = [
+    facet('Vertical', 'vertical', tagged(count('t.vertical', 'vertical')), f.vertical, base, { scroll: true }),
+    facet('Feature', 'feature', countList('t.features', 'feature'), f.feature, base, { scroll: true }),
+    facet('Occasion', 'occasion', countList('t.occasions', 'occasion'), f.occasion, base),
+    facet('Market tier', 'tier', tagged(count('t.market_tier', 'tier')), f.tier, base),
+    facet('Audience', 'audience', tagged(count('t.audience', 'audience')), f.audience, base),
+    facet('Video', 'video', tagged(count('t.video', 'video')), f.video, base),
+    facet('Sensitive content', 'sensitive', countList('t.sensitive', 'sensitive').map((x) => ({ ...x, label: SENSITIVE_LABEL[x.v] || x.v })), f.sensitive, base),
+  ].join('');
+  const aiFacets = aiFacetList.trim() ? `<div class="hr-text text-purple my-3"><i class="ti ti-sparkles me-1"></i>AI content tags</div>${aiFacetList}` : '';
   const states = count(`CASE WHEN ${OK} THEN 'synced' ELSE 'awaiting' END`, 'state').map((x) => ({ ...x, label: x.v === 'synced' ? 'Synced' : 'Awaiting preview' }));
   const archived = count(`CASE WHEN COALESCE(k.is_archived, 0) = 1 THEN 'yes' ELSE 'no' END`, 'archived').map((x) => ({ v: x.v === 'yes' ? 'yes' : '', n: x.n, label: x.v === 'yes' ? 'Archived' : 'Live' }));
   const facets = `<div id="facets">
@@ -308,15 +332,16 @@ export function creativesView(db, u) {
       ${facet('KPI', 'kpi', count('k.kpi', 'kpi'), f.kpi, base)}
       ${facet('Sector', 'sector', count('c.sector', 'sector'), f.sector, base, { scroll: true })}
       ${facet('Status', 'archived', archived, f.archived, base)}
+      ${aiFacets}
       ${Object.values(f).some(Boolean) ? '<a href="/creatives" class="btn btn-link px-0">Clear filters</a>' : ''}
     </div>`;
   if (u.searchParams.get('partial')) return results + facets;
-  const body = `${pageHeader({ pretitle: 'Archive', title: 'Creatives', sub: 'Every creative from campaigns with details synced. Find past work by type, format, KPI or sector.' })}
+  const body = `${pageHeader({ pretitle: 'Archive', title: 'Creatives', sub: 'Every creative from campaigns with details synced. Search by name or by what a creative shows; synced creatives carry AI content tags.' })}
   <div class="page-body"><div class="container-xl"><div class="row g-4">
     <div class="col-md-4 col-lg-3"><form data-live method="get" action="/creatives" class="sticky-top" style="top:1rem">
       <div class="mb-3"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
-        <input type="search" name="q" value="${esc(f.q)}" class="form-control" placeholder="Creative or campaign name" aria-label="Creative or campaign name" autofocus></div></div>
-      ${['type', 'format', 'kpi', 'sector', 'state', 'archived'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
+        <input type="search" name="q" value="${esc(f.q)}" class="form-control" placeholder="e.g. gold bracelet, sneakers, quiz" aria-label="Search creatives" autofocus></div></div>
+      ${['type', 'format', 'kpi', 'sector', 'state', 'archived', 'vertical', 'feature', 'occasion', 'tier', 'audience', 'sensitive', 'video'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
       ${facets}
     </form></div>
     <div class="col-md-8 col-lg-9">${results}</div>
@@ -417,6 +442,9 @@ export function creativeView(db, id, replay) {
       <td>${a ? '<span class="badge bg-green-lt">Saved</span>' : '<span class="badge bg-secondary-lt">Not synced</span>'}</td></tr>`;
   }).join('');
 
+  const tagRow = db.prepare('SELECT * FROM content_tags WHERE creative_id = ?').get(id);
+  const content = tagRow ? contentCard(tagRow) : '';
+
   const body = `${pageHeader({
     pretitle: `<a href="/">Campaigns</a>${camp.id ? ` / <a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : ''}`,
     title: esc(m.name), sub: `${previewBadge(ok)}${m.isArchived ? ' <span class="badge bg-secondary-lt">Archived</span>' : ''}`,
@@ -427,6 +455,7 @@ export function creativeView(db, id, replay) {
         <div class="datagrid">${facts.map(([k, v]) => `<div class="datagrid-item"><div class="datagrid-title">${esc(k)}</div><div class="datagrid-content">${v}</div></div>`).join('')}</div>
         ${(m.destinations || []).length ? `<div class="subheader mt-4 mb-1">Click-through</div>${m.destinations.map((d) => `<div class="small text-break">${esc(d)}</div>`).join('')}` : ''}
       </div></div>
+      ${content}
       <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}</div></div></div>
         <div class="table-assets"><table class="table table-vcenter card-table table-sm">
           <thead><tr><th></th><th>File</th><th>Type</th><th>Size</th><th>Length</th><th class="text-end">File size</th><th>Copy</th></tr></thead>
@@ -442,6 +471,45 @@ export function creativeView(db, id, replay) {
       </div></div></div>
   </div></div></div>`;
   return layout({ title: m.name, active: 'creatives', body });
+}
+
+// AI content tags for one creative. Each filterable tag links to the Creatives
+// search with that filter, so a tag doubles as "find more like this".
+const SENSITIVE_LABELS = { gambling: 'Gambling', alcohol: 'Alcohol', tobacco_or_vaping: 'Tobacco or vaping', pharma_or_health_claims: 'Pharma or health claims', financial_trading_or_crypto: 'Trading or crypto', adult: 'Adult', political: 'Political' };
+function contentCard(r) {
+  const t = JSON.parse(r.tags_json);
+  const link = (key, v, cls = 'bg-purple-lt') => `<a class="badge ${cls}" href="/creatives${esc(qs({ [key]: v }))}">${esc(v)}</a>`;
+  const flags = Object.keys(t.sensitive || {}).filter((k) => t.sensitive[k]);
+  const row = (label, html) => (html ? `<div class="datagrid-item"><div class="datagrid-title">${label}</div><div class="datagrid-content">${html}</div></div>` : '');
+  const list = (a) => (a || []).map(esc).join(', ');
+  const category = [t.subcategory, t.product_category].filter((x, i, a) => x && a.indexOf(x) === i).join(' · ');
+  return `<div class="card mb-3"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-sparkles text-purple me-1"></i>Content</h3>
+      <div class="card-subtitle">AI tags from the saved preview. Check before sharing.</div></div></div>
+    <div class="card-body">
+      <p class="mb-3">${esc(t.summary)}</p>
+      <div class="d-flex flex-wrap gap-1 mb-3">
+        ${t.vertical && t.vertical !== 'Unknown' ? link('vertical', t.vertical) : ''}
+        ${(t.features || []).map((x) => link('feature', x, 'bg-indigo-lt')).join('')}
+        ${(t.occasions || []).map((x) => link('occasion', x, 'bg-orange-lt')).join('')}
+        ${t.market_tier && t.market_tier !== 'Unknown' ? link('tier', t.market_tier, 'bg-azure-lt') : ''}
+        ${t.audience && t.audience !== 'Unknown' ? link('audience', t.audience, 'bg-teal-lt') : ''}
+        ${t.video && t.video !== 'None' ? link('video', t.video, 'bg-pink-lt') : ''}
+      </div>
+      <div class="datagrid">
+        ${row('Brand', esc(t.brand))}
+        ${row('Category', esc(category))}
+        ${row('Products', list(t.products))}
+        ${row('Call to action', t.call_to_action ? `${esc(t.call_to_action)} <span class="text-secondary">(${esc(t.cta_type)})</span>` : esc(t.cta_type))}
+        ${row('Mechanic', esc(t.mechanic))}
+        ${row('Talent named', list(t.talent))}
+        ${row('Colours', list(t.colours))}
+        ${row('Language', esc(t.language))}
+        ${row('Sensitive content', flags.length ? flags.map((x) => `<a class="badge bg-red-lt" href="/creatives${esc(qs({ sensitive: x }))}">${esc(SENSITIVE_LABELS[x] || x)}</a>`).join(' ') : '<span class="text-secondary">None found</span>')}
+      </div>
+      ${(t.on_screen_text || []).length ? `<div class="subheader mt-4 mb-1">On-screen copy</div><div class="small">${t.on_screen_text.map((x) => `<div>“${esc(x)}”</div>`).join('')}</div>` : ''}
+      ${(t.search_keywords || []).length ? `<div class="subheader mt-4 mb-1">Keywords</div><div class="d-flex flex-wrap gap-1">${t.search_keywords.map((x) => `<a class="badge bg-secondary-lt" href="/creatives${esc(qs({ q: x }))}">${esc(x)}</a>`).join('')}</div>` : ''}
+      <div class="small text-secondary mt-3">Tagged by ${esc(r.model)} on ${esc(day(r.tagged_at))} · confidence ${esc(t.confidence)} · ${r.input_tokens + r.output_tokens} tokens, $${Number(r.cost_usd).toFixed(4)}</div>
+    </div></div>`;
 }
 
 // ---------- discovery ----------
