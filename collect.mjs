@@ -8,12 +8,17 @@
 //   node collect.mjs --all [--since 2025-01-01]      every campaign, newest first
 //   options: --force (refetch unchanged campaigns), --limit N (campaigns), --rate 3 (requests per second)
 import { openDb, upsertCampaign, upsertCreative, replaceFiles, upsertAttributeValues } from './db.mjs';
+import { existsSync } from 'node:fs';
+
+// Credentials can live in a git-ignored .env next to this script.
+const envFile = new URL('./.env', import.meta.url).pathname;
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 
 const ACCOUNT_ID = process.env.CELTRA_ACCOUNT_ID || '4ae29c59';
 const API = 'https://hub.celtra.com/api';
 const { CELTRA_APP_ID, CELTRA_APP_SECRET } = process.env;
 if (!CELTRA_APP_ID || !CELTRA_APP_SECRET) {
-  console.error('Set CELTRA_APP_ID and CELTRA_APP_SECRET (a Celtra API app) before running.');
+  console.error('Set CELTRA_APP_ID and CELTRA_APP_SECRET (a Celtra API app) in .env next to this script, or in the environment. See .env.example.');
   process.exit(1);
 }
 const auth = 'Basic ' + Buffer.from(`${CELTRA_APP_ID}:${CELTRA_APP_SECRET}`).toString('base64');
