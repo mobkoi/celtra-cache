@@ -24,8 +24,10 @@ npm install
 npx playwright install chromium
 node record.mjs 0382d1e9            # needs internet; writes captures/0382d1e9/session.har
 node replay.mjs 0382d1e9 --explore  # no network; serves everything from the HAR
+node serve.mjs 0382d1e9 4317        # try it yourself at http://localhost:4317/
 ```
 
+- `serve.mjs` serves a recording from localhost, so it can be tried by hand in any browser at phone width. It rewrites every `*.celtra.com` address in the recorded pages and scripts to `localhost:4317/r/<host>/…` and answers from the HAR. Anything missing gets a 404 and is logged. In the app's browser pane it is the `celtra-offline-replay` entry in `.claude/launch.json`.
 - `session.mjs` is the scripted session, shared by both scripts. It opens the creative's public preview (`preview-sandbox.celtra.com/preview/{id}/frame?rp.standalonePreview=1`) on an emulated iPhone 13, scrolls the interscroller into view, presses and holds two hotspots, and scrolls past. It takes a screenshot at each step.
 - `record.mjs` saves every response to `captures/{id}/session.har`.
 - `replay.mjs` launches Chrome with DNS disabled (`--host-resolver-rules=MAP * ~NOTFOUND`), so nothing can reach Celtra. It answers each request from the HAR: by exact URL first, then by the same URL with any query string. Anything else is aborted and listed as missing. `--explore` also presses the two hotspots the recording never touched.
