@@ -141,12 +141,25 @@ export function filesFromBundle(bundle) {
   const escaped = bundle.slice(i, end + 1);
   let list;
   try { list = JSON.parse(JSON.parse(`"${escaped}"`)); } catch { return []; }
+  const refs = referencedIds(bundle);
   return list.filter((f) => f.clazz === 'File').map((f) => ({
     name: f.name, blobHash: f.blobHash, isAsset: f.isAsset,
     type: (f.meta?.contentType || '').split('/')[0] || null,
     size: f.meta?.size ?? null, width: f.meta?.width ?? null, height: f.meta?.height ?? null,
     duration: f.meta?.duration ?? null, hasAudio: f.meta?.hasAudio ?? null,
+    // Used when any element of the creative points to this file's localId
+    // (fileLocalId, videoLocalId, pictureLocalId, playIconLocalId and so on).
+    // Files nothing points to are leftovers, often from the template it was copied from.
+    used: refs.has(String(f.localId)),
   }));
+}
+
+// Every localId some element points to, e.g. "fileLocalId":10157.
+// ("localId" itself, on the file records, does not match: it needs a prefix.)
+function referencedIds(bundle) {
+  const ids = new Set();
+  for (const m of bundle.matchAll(/\\"[A-Za-z]+LocalId\\":(\d+)/g)) ids.add(m[1]);
+  return ids;
 }
 
 // The compiled creative lists its files as {"name": ..., "blobHash": ...}

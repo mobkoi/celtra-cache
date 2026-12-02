@@ -264,7 +264,8 @@ export function creativesView(db, u) {
     sensitive: u.searchParams.get('sensitive') || '', video: u.searchParams.get('video') || '', hasvideo: u.searchParams.get('hasvideo') || '',
   };
   // From Celtra's file list, so it works for every creative, tagged or not.
-  const HAS_VIDEO = `EXISTS (SELECT 1 FROM files fv WHERE fv.creative_id = k.id AND fv.type = 'video')`;
+  // Leftover videos no element uses (is_used = 0) don't count.
+  const HAS_VIDEO = `EXISTS (SELECT 1 FROM files fv WHERE fv.creative_id = k.id AND fv.type = 'video' AND COALESCE(fv.is_used, 1) = 1)`;
   const page = Math.max(1, Number(u.searchParams.get('page') || 1));
   const per = 24;
   const OK = `EXISTS (SELECT 1 FROM captures x WHERE x.creative_id = k.id AND x.id = (SELECT MAX(id) FROM captures WHERE creative_id = k.id) AND x.status = 'replay_ok')`;
@@ -438,32 +439,44 @@ export function creativeView(db, id, replay) {
     ? `${ok ? '<span class="badge bg-green-lt">Passed</span>' : '<span class="badge bg-red-lt">Failed</span>'} <span class="text-secondary small">${esc(day(capture.replayed_at))} · ${capture.replay_served} requests served, ${list(capture.replay_missing).length} missing${list(capture.replay_page_errors).length ? ` · ${list(capture.replay_page_errors).length} page errors` : ''}</span>`
     : '';
 
-  const rows = files.map((f) => {
+  // Files the creative's elements use come first; leftovers (is_used = 0) after, dimmed.
+  const usage = (f) => (f.used === 1 ? '<span class="badge bg-green-lt">Used</span>' : f.used === 0 ? '<span class="badge bg-yellow-lt" title="No element of the creative uses this file. Usually left over from the template it was copied from.">Unused</span>' : '');
+  const ordered = [...files].sort((x, y) => (y.used ?? 0.5) - (x.used ?? 0.5));
+  const usedN = files.filter((f) => f.used === 1).length, unusedN = files.filter((f) => f.used === 0).length;
+  const rows = ordered.map((f) => {
     const a = byName.get(f.name);
     const img = a && /image/.test(a.mime) ? `<img class="asset-thumb" loading="lazy" src="${esc(a.url)}" alt="">` : `<span class="asset-ph"><i class="ti ti-${f.type === 'video' ? 'player-play' : f.type === 'image' ? 'photo' : 'file'}"></i></span>`;
-    return `<tr><td style="width:52px">${a ? `<a href="${esc(a.url)}" target="_blank">${img}</a>` : img}</td>
+    return `<tr${f.used === 0 ? ' class="opacity-50"' : ''}><td style="width:52px">${a ? `<a href="${esc(a.url)}" target="_blank">${img}</a>` : img}</td>
       <td class="text-break">${a ? `<a href="${esc(a.url)}" target="_blank">${esc(f.name)}</a>` : esc(f.name)}</td>
       <td class="text-secondary">${esc(f.type || '')}</td><td class="text-secondary text-nowrap">${f.width ? `${f.width}×${f.height}` : ''}</td>
       <td class="text-secondary text-nowrap">${f.duration ? `${Number(f.duration).toFixed(1)} s` : ''}</td><td class="text-end text-nowrap">${mb(f.size)}</td>
+      <td>${usage(f)}</td>
       <td>${a ? '<span class="badge bg-green-lt">Saved</span>' : '<span class="badge bg-secondary-lt">Not synced</span>'}</td></tr>`;
   }).join('');
 
   const tagRow = db.prepare('SELECT * FROM content_tags WHERE creative_id = ?').get(id);
   const content = tagRow ? contentCard(tagRow) : '';
 
-  // The creative's video files, playable from the saved copy.
+  // The creative's video files, playable from the saved copy. Videos no element
+  // uses (template leftovers) go in a collapsed section below the ones it shows.
   const videoFiles = files.filter((f) => f.type === 'video' || /\.(mp4|mov|webm|m4v)$/i.test(f.name));
+  const videoTile = (f) => {
+    const a = byName.get(f.name);
+    const meta = [f.width ? `${f.width}×${f.height}` : '', f.duration ? `${Number(f.duration).toFixed(1)} s` : '', mb(f.size)].filter(Boolean).join(' · ');
+    return `<div class="col-sm-6"><div class="border rounded overflow-hidden h-100 d-flex flex-column">
+      ${a ? `<video controls playsinline preload="metadata" src="${esc(a.url)}" style="width:100%;max-height:420px;background:#000;display:block"></video>`
+        : '<div class="awaiting" style="aspect-ratio:16/9"><i class="ti ti-hourglass"></i><span>Not saved yet</span></div>'}
+      <div class="p-2 small"><div class="text-break fw-medium">${esc(f.name)} ${usage(f)}</div><div class="text-secondary">${esc(meta)}${a ? ` · <a href="${esc(a.url)}" target="_blank" download>Download</a>` : ''}</div></div>
+    </div></div>`;
+  };
+  const shownVideos = videoFiles.filter((f) => f.used !== 0), leftoverVideos = videoFiles.filter((f) => f.used === 0);
   const videos = videoFiles.length ? `<div class="card mb-3" id="videos"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-player-play me-1"></i>Videos</h3>
-      <div class="card-subtitle">${videoFiles.filter((f) => byName.has(f.name)).length} of ${videoFiles.length} saved, original files</div></div></div>
-    <div class="card-body"><div class="row g-3">${videoFiles.map((f) => {
-      const a = byName.get(f.name);
-      const meta = [f.width ? `${f.width}×${f.height}` : '', f.duration ? `${Number(f.duration).toFixed(1)} s` : '', mb(f.size)].filter(Boolean).join(' · ');
-      return `<div class="col-sm-6"><div class="border rounded overflow-hidden h-100 d-flex flex-column">
-        ${a ? `<video controls playsinline preload="metadata" src="${esc(a.url)}" style="width:100%;max-height:420px;background:#000;display:block"></video>`
-          : '<div class="awaiting" style="aspect-ratio:16/9"><i class="ti ti-hourglass"></i><span>Not saved yet</span></div>'}
-        <div class="p-2 small"><div class="text-break fw-medium">${esc(f.name)}</div><div class="text-secondary">${esc(meta)}${a ? ` · <a href="${esc(a.url)}" target="_blank" download>Download</a>` : ''}</div></div>
-      </div></div>`;
-    }).join('')}</div></div></div>` : '';
+      <div class="card-subtitle">${shownVideos.length ? `${shownVideos.length} in the creative` : 'None used by the creative'}${leftoverVideos.length ? ` · ${leftoverVideos.length} unused` : ''}</div></div></div>
+    <div class="card-body">
+      ${shownVideos.length ? `<div class="row g-3">${shownVideos.map(videoTile).join('')}</div>` : '<div class="text-secondary small">No element of this creative plays a video.</div>'}
+      ${leftoverVideos.length ? `<details class="mt-3"><summary class="text-secondary small">${leftoverVideos.length} unused video file${leftoverVideos.length > 1 ? 's' : ''}: in the creative's file list but not shown in the ad, usually left over from the template it was copied from</summary>
+        <div class="row g-3 mt-1">${leftoverVideos.map(videoTile).join('')}</div></details>` : ''}
+    </div></div>` : '';
 
   const body = `${pageHeader({
     pretitle: `<a href="/">Campaigns</a>${camp.id ? ` / <a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : ''}`,
@@ -477,10 +490,10 @@ export function creativeView(db, id, replay) {
       </div></div>
       ${videos}
       ${content}
-      <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}</div></div></div>
+      <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}${usedN || unusedN ? ` · ${usedN} used in the creative, ${unusedN} unused` : ''}</div></div></div>
         <div class="table-assets"><table class="table table-vcenter card-table table-sm">
-          <thead><tr><th></th><th>File</th><th>Type</th><th>Size</th><th>Length</th><th class="text-end">File size</th><th>Copy</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="7" class="text-secondary">No files listed.</td></tr>'}</tbody></table></div></div>
+          <thead><tr><th></th><th>File</th><th>Type</th><th>Size</th><th>Length</th><th class="text-end">File size</th><th>In ad</th><th>Copy</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="8" class="text-secondary">No files listed.</td></tr>'}</tbody></table></div></div>
     </div>
     <div class="col-md-5"><div class="card sticky-preview"><div class="card-header"><h3 class="card-title">Preview</h3>
         ${replay ? `<div class="card-actions"><button class="btn btn-sm" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh me-1"></i>Reload</button></div>` : ''}</div>

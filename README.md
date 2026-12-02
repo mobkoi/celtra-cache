@@ -175,6 +175,20 @@ Syncing a campaign takes 3 requests (folder, creatives with files, placements), 
 
 Synced so far: the 10 most recently modified live campaigns, from one run of 32 requests in 51 seconds. They include Cartier - Love - GLOABL - 27Q1 (13 creatives, 12 placements, 39 distinct files used 132 times), Hennessy, Rolex, Creed and Puma. Together that is 63 creatives and 35 placements. Campaign placement names often encode the deal route, for example `CEL_EQUPG_US_PGMISCRL`.
 
+### Used and unused files
+
+A creative's file list in Celtra includes files that nothing in the ad uses. They are usually left over from the template it was copied from, sometimes from another brand. Grand Seiko - Winter Dials lists 3 videos, but only IceForest-VV.mp4 plays. The other two show someone in sunglasses and someone in black leather.
+
+- **How usage is worked out:** each element of the creative points to its files by local ID (`fileLocalId`, `videoLocalId`, `pictureLocalId` and so on). A file is used when any element points to it. Element names can mislead: Nike's tile elements are still called `Tile_Img1@2x`, but point to `1a@2x.jpg`.
+- **Counts:** Bulgari uses 11 of 63 files, Grand Seiko 26 of 70, Nike 20 of 47, and each LA Times creative uses 1 of 5 or 6.
+- **Where it is stored:** saving a recording stores `files.is_used`, and refreshing a campaign from the API keeps it.
+- **In the app:**
+  - **Videos panel:** shows the videos the ad plays, with the unused ones collapsed and labelled.
+  - **Assets table:** lists used files first and marks each Used or Unused.
+  - **Video filter:** "Has video" counts only videos the ad uses.
+- **In tagging:** tagging only sends images the ad uses, which nearly halved Bulgari's input tokens. It also checks each image's real type from its bytes, because one Bulgari file was served as a JPEG but is not one.
+- **Pre-fetch:** the pre-fetch step still saves unused files, so the archive keeps everything the creative held.
+
 ### Content tagging (deferred 2026-12-02)
 
 Celtra's Sector field only covers 2024 onwards (92 to 100% filled; 2 to 7% for 2015 to 2023), and it has no gambling or alcohol value. Two ways to add content tags were explored. Neither is built.

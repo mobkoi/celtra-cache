@@ -23,6 +23,8 @@ const ADDED_COLUMNS = {
     placement_count: 'INTEGER', creative_formats: 'TEXT', subfolder_count: 'INTEGER', synced_at: 'TEXT',
   },
   runs: { creatives_tagged: 'INTEGER', tag_cost_usd: 'REAL' },
+  // 1 when an element of the creative uses the file, 0 for leftovers, NULL until a recording shows which.
+  files: { is_used: 'INTEGER' },
   creatives: {
     template_name: 'TEXT', workflow_status: 'TEXT', is_published: 'INTEGER', version: 'INTEGER', source_creative_id: 'TEXT',
     destinations: 'TEXT', authoring_url: 'TEXT',
@@ -267,14 +269,26 @@ export function upsertCreative(db, c) {
 // Replaces the creative's file list. Files without a known hash use '' so
 // they still show; a later API collect fills the hash in.
 export function replaceFiles(db, creativeId, files) {
+  // Keep what a recording learned about usage when the API list is refreshed.
+  const prior = new Map(db.prepare('SELECT blob_hash, is_used FROM files WHERE creative_id = ?').all(creativeId).map((r) => [r.blob_hash, r.is_used]));
   const del = db.prepare('DELETE FROM files WHERE creative_id = ?');
-  const ins = db.prepare(`INSERT OR REPLACE INTO files (creative_id, blob_hash, name, type, size, width, height, duration, has_audio, is_asset)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const ins = db.prepare(`INSERT OR REPLACE INTO files (creative_id, blob_hash, name, type, size, width, height, duration, has_audio, is_asset, is_used)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   db.transaction(() => {
     del.run(creativeId);
-    for (const f of files) ins.run(creativeId, f.blobHash || f.blob_hash || '', f.name, f.type ?? null, f.size ?? null,
-      f.width ?? null, f.height ?? null, f.duration ?? null, b(f.hasAudio ?? f.has_audio), b(f.isAsset ?? f.is_asset));
+    for (const f of files) {
+      const hash = f.blobHash || f.blob_hash || '';
+      const used = f.used != null ? b(f.used) : prior.get(hash) ?? null;
+      ins.run(creativeId, hash, f.name, f.type ?? null, f.size ?? null,
+        f.width ?? null, f.height ?? null, f.duration ?? null, b(f.hasAudio ?? f.has_audio), b(f.isAsset ?? f.is_asset), used);
+    }
   })();
+}
+
+// Which of a creative's files its elements use, from the compiled creative.
+export function setFileUsage(db, creativeId, files) {
+  const upd = db.prepare('UPDATE files SET is_used = ? WHERE creative_id = ? AND blob_hash = ?');
+  db.transaction(() => { for (const f of files) upd.run(b(f.used), creativeId, f.blobHash); })();
 }
 
 export function addCapture(db, c) {

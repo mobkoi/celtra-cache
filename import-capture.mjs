@@ -3,7 +3,7 @@
 // the compiled creative inside the recording, and the recording's stats.
 // Usage: node import-capture.mjs <creativeId> [...]
 import { readFile, stat } from 'node:fs/promises';
-import { openDb, upsertCampaign, upsertCreative, replaceFiles, addCapture, addReplay } from './db.mjs';
+import { openDb, upsertCampaign, upsertCreative, replaceFiles, addCapture, addReplay, setFileUsage } from './db.mjs';
 import { filesFromBundle } from './session.mjs';
 
 export async function importCapture(db, id, { withReplay = true } = {}) {
@@ -38,6 +38,8 @@ export async function importCapture(db, id, { withReplay = true } = {}) {
     });
     if (files.length) replaceFiles(db, id, files);
   }
+  // Which files the creative's elements actually use (others are leftovers).
+  if (files.length) setFileUsage(db, id, files);
 
   const hashes = new Set(har.log.entries.map((e) => (e.request.url.match(/\/api\/blobs\/([0-9a-f]{64})\//) || [])[1]).filter(Boolean));
   const recorded = await readFile(`${dir}/record/result.json`, 'utf8').then(JSON.parse).catch(() => null);

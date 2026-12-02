@@ -14,6 +14,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { openDb } from './db.mjs';
+import { filesFromBundle } from './session.mjs';
 
 const here = new URL('.', import.meta.url).pathname;
 if (existsSync(`${here}.env`)) process.loadEnvFile(`${here}.env`);
@@ -60,7 +61,7 @@ const OCCASIONS = ['Christmas & Holiday Season', 'New Year', "Valentine's Day", 
 
 const Tags = z.object({
   brand: z.string().describe('Brand advertised, as shown or written in the creative'),
-  vertical: z.enum([...VERTICALS, 'Unknown']).describe('Closest vertical from the list'),
+  vertical: z.enum([...VERTICALS, 'Unknown']).describe('Closest vertical from the list, chosen by the main product the ad sells: watches go under Watches-*, jewellery under Jewellery-*, cars under Automotive-*. Use the audience (Men, Women) part only when the product is clearly for one'),
   subcategory: z.string().describe('The most specific category a salesperson would search for, e.g. "Sneakers", "Sports betting", "Fine jewellery bracelets", "Champagne", "Electric SUV", "Lipstick"'),
   products: z.array(z.string()).describe('Products or services shown, most prominent first. Use a product name only when that name is written in the creative or its metadata; otherwise describe the product generically, e.g. "steel watch with blue dial"'),
   product_category: z.string().describe('Short category, e.g. "Luxury watches", "Sports betting", "Fragrance"'),
@@ -123,6 +124,16 @@ if (!synced.length) { console.log('No synced creatives to tag.'); process.exit(0
 
 const client = new Anthropic();
 
+// Image type from the file's first bytes; the served content type is sometimes wrong.
+function sniff(b) {
+  if (b.length < 12) return null;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (b.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
+  return 'unknown';
+}
+
 function inputsFor(k) {
   const dir = `${here}captures/${k.id}`;
   const shots = readdirSync(`${dir}/record`).filter((f) => /^0[2-9].*\.png$/.test(f)).sort().slice(0, 4)
@@ -131,12 +142,19 @@ function inputsFor(k) {
   const bundle = har.log.entries.find((e) => /\/compiled\/web\.js/.test(e.request.url))?.response.content.text || '';
   const domains = [...new Set([...bundle.matchAll(/https?:\\?\/\\?\/(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})/gi)].map((m) => m[1].toLowerCase()))]
     .filter((d) => !/celtra|mobkoi|google|gstatic|facebook|twitter|apple|typekit|w3\.org|example|\.test$/.test(d));
-  // The largest original images in the recording (no resize transform).
+  // The largest original images the creative actually uses. Files no element
+  // points to are leftovers (often from another brand's template), so skip them.
+  const used = new Set(filesFromBundle(bundle).filter((f) => f.used).map((f) => f.blobHash));
   const assets = har.log.entries
     .filter((e) => /\/api\/blobs\/[0-9a-f]{64}\/[^?]+$/.test(e.request.url) && /image\/(png|jpeg|webp|gif)/.test(e.response.content.mimeType || '') && e.response.content.text)
+    .filter((e) => !used.size || used.has(e.request.url.match(/\/api\/blobs\/([0-9a-f]{64})\//)[1]))
     .sort((a, b) => (b.response.content.size || 0) - (a.response.content.size || 0))
     .slice(0, MAX_ASSETS)
-    .map((e) => ({ label: `asset ${decodeURIComponent(e.request.url.split('/').pop())}`, media: e.response.content.mimeType.split(';')[0], data: Buffer.from(e.response.content.text, 'base64') }));
+    .map((e) => {
+      const data = Buffer.from(e.response.content.text, 'base64');
+      return { label: `asset ${decodeURIComponent(e.request.url.split('/').pop())}`, media: sniff(data) || e.response.content.mimeType.split(';')[0], data };
+    })
+    .filter((x) => /^image\/(png|jpeg|webp|gif)$/.test(x.media));
   const known = [
     `Creative name: ${k.name}`, `Campaign: ${k.campaign || 'unknown'}`, `Sector in Celtra: ${k.sector || 'not set'}`,
     `Format: ${k.format || ''} ${k.size ? `(${k.size})` : ''}`, `Creative type: ${[k.creative_type, k.secondary_creative_type].filter(Boolean).join(', ') || 'not set'}`,

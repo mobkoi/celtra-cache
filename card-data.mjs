@@ -21,7 +21,7 @@ export function cardData(db, id) {
       isArchived: !!c.is_archived,
       creativeAttributes: { KPIs: c.kpi, 'Creative Format': c.creative_format, 'Creative Type': c.creative_type, 'Secondary Creative Type': c.secondary_creative_type },
       campaign: campaign && { id: campaign.id, name: campaign.name, url: campaign.celtra_url, attributes: { Sector: campaign.sector, 'Holding Company': campaign.holding_company } },
-      files: files.map((f) => ({ hash: f.blob_hash, name: f.name, type: f.type, size: f.size, width: f.width, height: f.height, duration: f.duration })),
+      files: files.map((f) => ({ hash: f.blob_hash, name: f.name, type: f.type, size: f.size, width: f.width, height: f.height, duration: f.duration, used: f.is_used })),
     },
   };
 }
