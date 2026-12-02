@@ -34,7 +34,7 @@ const previewBadge = (ok) => (ok
 const BRAND_V = Math.round(statSync(new URL('./brand/mobkoi.css', import.meta.url)).mtimeMs);
 
 // ---------- layout ----------
-export function layout({ title, active = '', q = '', body, extraHead = '' }) {
+export function layout({ title, active = '', q = '', body, extraHead = '', fit = false }) {
   const nav = (href, key, icon, label) => `<li class="nav-item${active === key ? ' active' : ''}"><a class="nav-link" href="${href}"><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
@@ -76,7 +76,7 @@ export function layout({ title, active = '', q = '', body, extraHead = '' }) {
 #cp-toggle[aria-pressed=true]{background:var(--tblr-primary);color:var(--tblr-primary-fg);border-color:var(--tblr-primary)}
 tr[data-cp]{cursor:pointer}.cp-run{opacity:.35;font-size:.8em}tr[data-cp]:hover .cp-run{opacity:1}tr[data-cp].cp-on td{background:var(--tblr-bg-surface-secondary)}
 </style>${extraHead}
-</head><body>
+</head><body${fit ? ' class="mk-fit"' : ''}>
 <div class="page">
   <header class="navbar navbar-expand-md d-print-none">
     <div class="container-xl">
@@ -112,6 +112,27 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   document.documentElement.setAttribute('data-bs-theme', next);
   try { localStorage.setItem('theme', next); } catch {}
 });
+// The preview renders the ad at a real phone width (375 px) and scales it to fit the phone frame.
+(() => {
+  const scr = document.querySelector('.screen'), pv = document.getElementById('pv');
+  if (!scr || !pv || !window.ResizeObserver) return;
+  const fit = () => { const w = scr.clientWidth; if (!w) return; scr.style.setProperty('--mk-pv-scale', String(w / 375)); scr.classList.add('mk-scaled'); };
+  new ResizeObserver(fit).observe(scr);
+  fit();
+  // On a desktop window the phone takes the height it has; size the preview column to match.
+  const wrap = document.querySelector('.mk-phone-wrap'), work = document.querySelector('.mk-work'), card = document.querySelector('.mk-pv-card');
+  if (wrap && work && card) {
+    const size = () => {
+      if (!document.body.classList.contains('mk-fit') || getComputedStyle(work).display !== 'grid') { work.style.removeProperty('--mk-pv-w'); return; }
+      const body = card.querySelector('.card-body'), cs = getComputedStyle(body);
+      const w = Math.round(wrap.clientHeight * 401 / 786 + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + 2);
+      work.style.setProperty('--mk-pv-w', Math.max(w, 260) + 'px');
+    };
+    new ResizeObserver(size).observe(wrap);
+    addEventListener('resize', size);
+    size();
+  }
+})();
 // Live log under the preview: what the viewer did, what the ad did, what it would report or open.
 (() => {
   const list = document.getElementById('rp-log-list'), pv = document.getElementById('pv');
@@ -149,7 +170,6 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   btn.addEventListener('click', () => {
     on = !on;
     btn.setAttribute('aria-pressed', String(on));
-    btn.lastChild.textContent = on ? 'Hide click points' : 'Show click points';
     document.getElementById('cp-legend').hidden = !on;
     sync();
   });
@@ -180,6 +200,7 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   addEventListener('message', (e) => {
     if (e.source !== pv.contentWindow || !e.data || e.data.type !== 'rp-run-result') return;
     status.className = 'small text-center mt-2 ' + (e.data.ok ? 'text-secondary' : 'text-danger');
+    status.title = e.data.note || '';
     status.textContent = e.data.ok ? 'Ran ' + pending + ' in the preview.' + (e.data.note ? ' ' + e.data.note : '') : e.data.note;
     if (!e.data.ok || e.data.note) window.mkLog?.('note', e.data.ok ? 'Ran, but…' : 'Did not run', e.data.note || '');
   });
@@ -610,8 +631,8 @@ export function creativeView(db, id, replay) {
     pretitle: `<a href="/">Campaigns</a>${camp.id ? ` / <a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : ''}`,
     title: esc(m.name), sub: `${previewBadge(ok)}${m.isArchived ? ' <span class="badge bg-secondary-lt">Archived</span>' : ''}`,
   })}
-  <div class="page-body"><div class="container-xl"><div class="row row-cards">
-    <div class="col-md-7">
+  <div class="page-body"><div class="container-xl"><div class="row row-cards mk-work">
+    <div class="col-12 col-lg-7">
       <div class="card mk-tabs-card">
         <div class="card-header"><ul class="nav nav-tabs card-header-tabs" role="tablist">
           ${tab('overview', 'Overview', null, true)}
@@ -638,15 +659,17 @@ export function creativeView(db, id, replay) {
         </div>
       </div>
     </div>
-    <div class="col-md-5"><div class="card sticky-preview"><div class="card-header"><h3 class="card-title">Preview</h3>
-        ${replay ? `<div class="card-actions d-flex gap-2">${hotspots.length ? `<button class="btn btn-sm" id="cp-toggle" aria-pressed="false"><i class="ti ti-pointer me-1"></i>Show click points</button>` : ''}<button class="btn btn-sm" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh me-1"></i>Reload</button></div>` : ''}</div>
+    <div class="col-12 col-lg-5"><div class="card sticky-preview mk-pv-card"><div class="card-header"><h3 class="card-title">Preview</h3>
+        ${replay ? `<div class="card-actions d-flex gap-2">${hotspots.length ? `<button class="btn btn-sm" id="cp-toggle" aria-pressed="false" title="Outline every click point on the preview"><i class="ti ti-pointer me-1"></i>Click points</button>` : ''}<button class="btn btn-sm btn-icon" title="Reload the preview from the start" aria-label="Reload the preview" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh"></i></button></div>` : ''}</div>
       <div class="card-body">
-        <div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div>
-        ${replay ? `<div class="text-secondary small text-center mt-2">Scroll inside the phone to reveal the ad. Clicks show a message instead of leaving.</div>` : ''}
+        <div class="mk-phone-wrap"><div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay" sandbox="allow-scripts allow-same-origin allow-popups allow-forms"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div></div>
+        ${replay ? `<div class="text-secondary small text-center mt-2">Scroll inside the phone to reveal the ad.</div>` : ''}
         ${replay && hotspots.length ? `<div id="cp-legend" class="small text-secondary text-center mt-2" hidden><span class="cp-key ct"></span>Click-through <span class="cp-key ia ms-2"></span>Interaction · <span id="cp-count">0</span> of ${hotspots.length} on screen now. Others appear as the ad scrolls, animates or changes screen.</div>
         <div id="cp-status" class="small text-center mt-2" role="status"></div>
         <script type="application/json" id="cp-data">${JSON.stringify(hotspots).replace(/</g, '\\u003c')}</script>` : ''}
-        ${replay ? `<div class="mk-log mt-3 pt-3 border-top">
+      </div></div></div>
+    ${replay || check ? `<div class="col-12 mk-side-col"><div class="card mk-side-card"><div class="card-body">
+        ${replay ? `<div class="mk-log">
           <div class="d-flex align-items-center gap-2 mb-1"><div class="subheader">Live log</div>
             <label class="form-check form-check-inline small mb-0 ms-auto"><input class="form-check-input" type="checkbox" id="rp-log-trackers" checked><span class="form-check-label">Trackers</span></label>
             <button class="btn btn-sm btn-ghost-secondary" id="rp-log-clear" type="button">Clear</button></div>
@@ -655,9 +678,9 @@ export function creativeView(db, id, replay) {
         </div>` : ''}
         ${check ? `<div class="mt-3 pt-3 border-top"><div class="subheader mb-1">Offline check</div>${check}</div>` : ''}
         ${replay ? `<div class="mt-2 small text-secondary">Recorded ${esc(replay.recording.recorded)} · ${replay.recording.requests} requests · ${mb(replay.recording.bytes)}</div>` : ''}
-      </div></div></div>
+      </div></div></div>` : ''}
   </div></div></div>`;
-  return layout({ title: m.name, active: 'creatives', body });
+  return layout({ title: m.name, active: 'creatives', body, fit: true });
 }
 
 // Click points and interactions from the creative's Celtra object tree, with

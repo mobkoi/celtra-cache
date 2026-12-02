@@ -167,3 +167,36 @@ a.badge:hover{filter:brightness(.96)}
 .mk-log-run .mk-log-icon{background:var(--mk-sel-bg);color:var(--mk-sel-fg)}
 .mk-log-link .mk-log-icon{color:#306FDB}
 .mk-log-note .mk-log-title{color:var(--tblr-danger)}
+
+/* Creative page on a desktop window: fill the window, no page scroll. Details,
+   preview and live log sit side by side, and each scrolls on its own. */
+@media (min-width: 992px) and (min-height: 620px) {
+  .mk-fit{height:100vh;overflow:hidden}
+  .mk-fit .page{height:100vh;display:flex;flex-direction:column;min-height:0}
+  .mk-fit .page-wrapper{flex:1;min-height:0;display:flex;flex-direction:column}
+  .mk-fit .footer{display:none}
+  .mk-fit .page-header{margin:1rem 0 0}
+  .mk-fit .page-title{font-size:1.5rem}
+  .mk-fit .page-body{flex:1;min-height:0;margin:1rem 0}
+  .mk-fit .page-body>.container-xl{max-width:none;height:100%;padding-left:1.5rem;padding-right:1.5rem}
+  .mk-fit .page-header>.container-xl{max-width:none;padding-left:1.5rem;padding-right:1.5rem}
+  .mk-fit .mk-work{height:100%;margin:0;display:grid;grid-template-columns:minmax(0,1fr) var(--mk-pv-w,auto) minmax(300px,24vw);gap:1rem}
+  .mk-fit .mk-work>[class*=col]{width:auto;max-width:none;padding:0;margin:0;min-height:0}
+  .mk-fit .mk-tabs-card{height:100%;display:flex;flex-direction:column;margin:0}
+  .mk-fit .mk-tabs-card .tab-content{flex:1;min-height:0;overflow:auto}
+  .mk-fit .mk-tabs-card .table-assets{max-height:none}
+  .mk-fit .mk-pv-card{position:static;height:100%;display:flex;flex-direction:column;margin:0}
+  .mk-fit .mk-pv-card .card-body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .mk-fit .mk-phone-wrap{flex:1;min-height:0;display:flex;justify-content:center}
+  .mk-fit .phone{height:100%;width:auto;aspect-ratio:401/786;max-width:none;margin:0}
+  .mk-fit .screen{height:100%;aspect-ratio:auto}
+  .mk-fit .mk-pv-card .card-body>:not(.mk-phone-wrap){contain:inline-size;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+  .mk-fit .mk-side-card{height:100%;margin:0}
+  .mk-fit .mk-side-card>.card-body{height:100%;display:flex;flex-direction:column;min-height:0}
+  .mk-fit .mk-log{flex:1;min-height:0;display:flex;flex-direction:column}
+  .mk-fit .mk-log-list{flex:1;min-height:0;max-height:none}
+}
+
+/* The ad renders at a real phone width (375 px) and is scaled to fit the screen. */
+.screen.mk-scaled iframe{width:375px;height:calc(100% / var(--mk-pv-scale));transform:scale(var(--mk-pv-scale));transform-origin:0 0;right:auto;bottom:auto}
+.mk-log .subheader{white-space:nowrap}
