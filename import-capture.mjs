@@ -5,6 +5,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { openDb, upsertCampaign, upsertCreative, replaceFiles, addCapture, addReplay, setFileUsage } from './db.mjs';
 import { filesFromBundle } from './session.mjs';
+import { scriptsFromBundle, saveScripts } from './scripts.mjs';
 
 export async function importCapture(db, id, { withReplay = true } = {}) {
   const dir = `captures/${id}`;
@@ -40,6 +41,8 @@ export async function importCapture(db, id, { withReplay = true } = {}) {
   }
   // Which files the creative's elements actually use (others are leftovers).
   if (files.length) setFileUsage(db, id, files);
+  // Custom-code scripts, tagged with the Mobkoi template they come from.
+  if (db.prepare('SELECT 1 FROM creatives WHERE id = ?').get(id)) saveScripts(db, id, scriptsFromBundle(bundle));
 
   const hashes = new Set(har.log.entries.map((e) => (e.request.url.match(/\/api\/blobs\/([0-9a-f]{64})\//) || [])[1]).filter(Boolean));
   const recorded = await readFile(`${dir}/record/result.json`, 'utf8').then(JSON.parse).catch(() => null);

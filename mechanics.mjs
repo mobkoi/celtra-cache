@@ -113,7 +113,12 @@ const tidy = (fx) => {
   return [`${shows[0]} (hides ${hides.length} others)`, ...fx.filter((x) => !x.startsWith('shows ') && !x.startsWith('hides '))];
 };
 
-export function extractMechanics(units) {
+import { templateSettings, templateName } from './scripts.mjs';
+
+// `scripts` are the creative's custom-code scripts (scripts.mjs), each tagged
+// with the Mobkoi template it comes from. Template settings, not object names,
+// decide what custom-code interactions are listed.
+export function extractMechanics(units, scripts = []) {
   const names = index(units);
   const components = [], actions = [];
   const walk = (n, path, screen, gallery) => {
@@ -135,7 +140,8 @@ export function extractMechanics(units) {
       });
       gal = { id: n.localId, name: n.name, items };
     } else if (n.clazz === 'CustomCode' && !MEASURE.test(`${n.name} ${path.join(' ')}`)) {
-      components.push({ kind: 'custom-code', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr, detail: 'Custom code widget' });
+      const tpl = scripts.find((x) => x.localId === n.javascriptScriptLocalId)?.template;
+      components.push({ kind: 'custom-code', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr, template: tpl || null, detail: tpl ? `Custom code: ${templateName(tpl)}` : 'Custom code widget' });
     } else if (n.clazz && WIDGETS[n.clazz]) {
       components.push({ kind: 'widget', id: n.localId, clazz: n.clazz, name: n.name, where: where(path), screen: scr, detail: WIDGETS[n.clazz](n) });
     } else if (n.clazz === 'Video') {
@@ -161,15 +167,42 @@ export function extractMechanics(units) {
     for (const [k, v] of Object.entries(n)) if (k !== 'triggers' && v && typeof v === 'object') walk(v, here, scr, gal);
   };
   walk(units, [], null, null);
-  // Custom swipe code (e.g. a "swipeDetector" widget) has no trigger of its own,
-  // so offer the swipe itself: the viewer drags the ad left or right.
-  const swipeCode = components.find((c) => c.kind === 'custom-code' && /swipe/i.test(c.name));
-  if (swipeCode) {
-    for (const dir of ['left', 'right']) actions.unshift({
-      id: `${swipeCode.id}-${dir}`, name: swipeCode.name, clazz: 'CustomCode', trigger: `swipe-${dir}`, when: `Swipe ${dir}`,
-      user: true, leaves: false, does: [`moves the ad ${dir === 'left' ? 'on to the next' : 'back to the previous'} section (custom code)`], labels: [],
-      where: swipeCode.where, screen: swipeCode.screen, gallery: null,
-    });
+  const byName = new Map();
+  const pathOf = new Map();
+  const scan = (n, path) => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach((x) => scan(x, path));
+    if (n.name && !byName.has(n.name)) { byName.set(n.name, n); pathOf.set(n.name, path); }
+    for (const [k, v] of Object.entries(n)) if (k !== 'triggers' && v && typeof v === 'object') scan(v, n.name ? [...path, n.name] : path);
+  };
+  scan(units, []);
+  for (const sc of scripts) {
+    const set = templateSettings(sc);
+    // Hotspot Reactive Touch: touching a hotspot shows its image under the
+    // finger and makes its CTA the tap-through. Pairs come from the script.
+    if (sc.template === 'hotspot-reactive-touch') {
+      for (const h of set.hotspots || []) {
+        const hs = byName.get(h.hotspot);
+        if (!hs) continue; // configured in the script but not in this creative
+        const cta = byName.get(h.cta);
+        const ctaLabel = cta && (tracked(cta.triggers?.[0]?.onFire)[0] || cta.name);
+        actions.push({
+          id: hs.localId, name: hs.name, clazz: 'Hotspot', trigger: 'reveal', when: 'Touch and hold', user: true, leaves: false,
+          does: [byName.has(h.image) ? `shows ${h.image} under the finger` : 'shows an image under the finger',
+            cta ? `sets the tap-through to ${cta.name}${ctaLabel && ctaLabel !== cta.name ? ` (${ctaLabel})` : ''}` : ''].filter(Boolean),
+          labels: [`intHotspot-${h.image}`], where: where(pathOf.get(h.hotspot) || []), screen: null, gallery: null, via: templateName(sc.template),
+        });
+      }
+    }
+    // Custom swipe between sections: the viewer drags the ad left or right.
+    if (sc.template === 'custom-swipe') {
+      const owner = components.find((c) => c.kind === 'custom-code' && c.template === 'custom-swipe');
+      for (const dir of ['left', 'right']) actions.unshift({
+        id: `${owner?.id ?? sc.localId}-${dir}`, name: owner?.name || 'Custom swipe', clazz: 'CustomCode', trigger: `swipe-${dir}`, when: `Swipe ${dir}`,
+        user: true, leaves: false, does: [`moves the ad ${dir === 'left' ? 'on to the next' : 'back to the previous'} section`], labels: [],
+        where: owner?.where || '', screen: owner?.screen || null, gallery: null, content: set.content || null, via: templateName(sc.template),
+      });
+    }
   }
   return { components, actions };
 }

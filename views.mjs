@@ -4,6 +4,7 @@ import { existsSync, statSync } from 'node:fs';
 import { cardData } from './card-data.mjs';
 import { labelKey } from './clickpoints.mjs';
 import { extractMechanics, EVENT_CAUSE, eventRank } from './mechanics.mjs';
+import { loadScripts } from './scripts.mjs';
 
 // ---------- helpers ----------
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -143,7 +144,7 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
       status.className = 'small text-center mt-2 text-secondary';
       status.textContent = 'Running ' + label + '…';
       pending = label;
-      send({ type: 'rp-hotspots-run', id: tr.dataset.cp, trigger: tr.dataset.trigger, gallery: tr.dataset.gallery || null, index: tr.dataset.index ?? null });
+      send({ type: 'rp-hotspots-run', id: tr.dataset.cp, trigger: tr.dataset.trigger, gallery: tr.dataset.gallery || null, index: tr.dataset.index ?? null, content: tr.dataset.content || null });
       if (innerWidth < 768) pv.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
   });
@@ -526,7 +527,7 @@ export function creativeView(db, id, replay) {
   // points table still lists interactions by their tracking labels.
   const unitsRow = db.prepare('SELECT units FROM creative_units WHERE creative_id = ?').get(id);
   let mech = null;
-  try { mech = unitsRow ? extractMechanics(JSON.parse(unitsRow.units)) : null; } catch { mech = null; }
+  try { mech = unitsRow ? extractMechanics(JSON.parse(unitsRow.units), loadScripts(db, id)) : null; } catch { mech = null; }
   const interactions = mech ? interactionsCard(mech) : '';
   const clicks = clickPointsCard(db, id, m.name, { throughsOnly: true });
   // Without a saved tree, interactions are listed by their tracking labels.
@@ -647,12 +648,12 @@ function interactionsCard(mech) {
       <div class="mk-item-does">${esc(does)}${labels.length ? `<div class="small text-secondary">Reports ${esc(labels.join(', '))}</div>` : ''}</div>
       ${run ? '<span class="mk-run" aria-hidden="true"><i class="ti ti-player-play"></i></span>' : '<span></span>'}
     </div>`;
-  const runAttrs = (a) => ` data-cp="${esc(a.id)}" data-trigger="${esc(a.trigger)}"${a.gallery ? ` data-gallery="${esc(a.gallery.id)}" data-index="${a.gallery.index}"` : ''} title="Click to run it in the preview"`;
+  const runAttrs = (a) => ` data-cp="${esc(a.id)}" data-trigger="${esc(a.trigger)}"${a.gallery ? ` data-gallery="${esc(a.gallery.id)}" data-index="${a.gallery.index}"` : ''}${a.content ? ` data-content="${esc(a.content)}"` : ''} title="Click to run it in the preview"`;
   const swipes = galleries.map((g) => item({
     kind: 'action', title: 'Swipe', sub: where(g.name, g.where), does: `next card of ${g.items.length}`,
     run: ` data-cp="${esc(g.id)}" data-trigger="swipe" data-gallery="${esc(g.id)}" data-index="next" title="Click to swipe it in the preview"`,
   })).join('');
-  const actions = user.map((a) => item({ kind: 'action', title: a.when, sub: where(a.name, a.where), does: a.does.join('; '), labels: a.labels, run: runAttrs(a) })).join('');
+  const actions = user.map((a) => item({ kind: 'action', title: a.when, sub: where(a.name, a.where) + (a.via ? ` · ${esc(a.via)}` : ''), does: a.does.join('; '), labels: a.labels, run: runAttrs(a) })).join('');
   const evts = events.map((a) => item({
     kind: 'event', title: a.when, sub: where(a.name, a.where), cause: EVENT_CAUSE[a.trigger], does: a.does.join('; '), labels: a.labels,
     run: a.gallery ? runAttrs(a).replace('Click to run it in the preview', 'Click to bring this card into view in the preview') : '',

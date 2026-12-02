@@ -244,7 +244,7 @@
     } else if (e.data.type === 'rp-hotspots-focus') focus = e.data.id ?? null;
     else if (e.data.type === 'rp-hotspots-run') {
       const { id } = e.data;
-      run(id, e.data.trigger || 'tap', e.data.gallery, e.data.index).catch((err) => {
+      run(id, e.data.trigger || 'tap', e.data.gallery, e.data.index, e.data.content).catch((err) => {
         try { parent.postMessage({ type: 'rp-run-result', id, ok: false, note: String(err && err.message || err).slice(0, 140) }, '*'); } catch {}
       });
     }
@@ -292,11 +292,12 @@
   };
   // Custom swipe content (e.g. Grand Seiko's "SwipeContent" with Section 1-3):
   // where each section starts, and how far the content has moved now.
-  const sections = () => {
+  const sections = (contentName) => {
     const w = adFrame();
     if (!w) return null;
     const objs = [...w.document.querySelectorAll('[id^="celtra-object-"]')];
-    const content = objs.find((e) => /swipe ?content/i.test(e.behavior?.name || ''));
+    // The swipe content's name comes from the template's settings (CONTENT_NAME).
+    const content = objs.find((e) => (contentName ? e.behavior?.name === contentName : /swipe ?content/i.test(e.behavior?.name || '')));
     const screenEl = visibleScreen(w);
     if (!content || !screenEl) return null;
     const cr = content.getBoundingClientRect(), sr = screenEl.getBoundingClientRect();
@@ -314,8 +315,8 @@
     return { stops: uniq, at: Math.round(sr.left - cr.left), width: sr.width };
   };
   // Swipe one section left or right. Without named sections, drag most of a screen width.
-  const swipe = async (dir) => {
-    const sec = sections();
+  const swipe = async (dir, contentName) => {
+    const sec = sections(contentName);
     if (!sec) return dragBy(dir === 'left' ? -0.8 * (visibleScreen(adFrame())?.getBoundingClientRect().width || 300) : 0.8 * (visibleScreen(adFrame())?.getBoundingClientRect().width || 300));
     const next = dir === 'left' ? sec.stops.find((x) => x > sec.at + 4) : [...sec.stops].reverse().find((x) => x < sec.at - 4);
     if (next == null) return true; // already at the end
@@ -336,13 +337,47 @@
 
   // A gallery row swipes the gallery itself (next card, or straight to a card),
   // so its own item-in-view triggers fire as they would for a viewer.
-  const run = async (id, trigger, galleryId, itemIndex) => {
+  const run = async (id, trigger, galleryId, itemIndex, contentName) => {
     if (trigger === 'swipe-left' || trigger === 'swipe-right') {
       const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
       const adEl = document.querySelector('.ad-placeholder');
       if (adEl) { adEl.scrollIntoView({ block: 'start', behavior: 'instant' }); await sleep(300); }
-      const ok = await swipe(trigger === 'swipe-right' ? 'right' : 'left');
+      const ok = await swipe(trigger === 'swipe-right' ? 'right' : 'left', contentName);
       return reply(ok, ok ? '' : 'The ad has not loaded yet.');
+    }
+    // Script-driven hotspots (Mobkoi's Hotspot Reactive Touch): press over the
+    // hotspot and hold, the way a viewer would. The script listens for touch on
+    // phones and for mouse hover elsewhere, so both are sent.
+    if (trigger === 'reveal') {
+      const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
+      document.querySelector('.ad-placeholder')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      await sleep(300);
+      // The hotspots often become active only after the ad's intro animation:
+      // wait (up to 6 s) until this one has a size on screen.
+      let el = null, r = null;
+      for (let i = 0; i < 45; i++) {
+        found.delete(id);
+        el = findEl(id);
+        r = el && el.getBoundingClientRect();
+        if (r && r.width > 2 && r.height > 2) break;
+        await sleep(200);
+      }
+      if (!el || !(r.width > 2)) return reply(false, 'This hotspot did not appear within 9 seconds. Let the ad finish its intro, then try again.');
+      const w = el.ownerDocument.defaultView;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      focus = id;
+      const touch = (type, x, y) => {
+        try {
+          const t = new w.Touch({ identifier: 1, target: el, clientX: x, clientY: y, pageX: x, pageY: y });
+          (type === 'touchmove' ? w.document : el).dispatchEvent(new w.TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], targetTouches: type === 'touchend' ? [] : [t], changedTouches: [t] }));
+        } catch {}
+      };
+      const mouse = (x, y) => el.dispatchEvent(new w.MouseEvent('mousemove', { bubbles: true, cancelable: true, view: w, clientX: x, clientY: y }));
+      touch('touchstart', cx, cy);
+      for (let i = 0; i < 40; i++) { const dx = Math.sin(i / 6) * r.width * 0.15; touch('touchmove', cx + dx, cy); mouse(cx + dx, cy); await sleep(40); }
+      touch('touchend', cx, cy);
+      setTimeout(() => { if (String(focus) === String(id)) focus = null; }, 800);
+      return reply(true, '');
     }
     // A gallery sitting in a section that is off to the side: swipe the ad
     // across (as a viewer would) until the gallery is in view, then move it on.
@@ -379,6 +414,29 @@
       setTimeout(() => { if (String(focus) === String(id)) focus = null; }, 1500);
     }, place(el) ? 0 : 400);
   };
+
+  // "Ad scrolls into view" (Celtra's enterView): offline, Celtra's viewability
+  // signal does not reach the ad, so intros that wait for it never play (Bulgari's
+  // hotspots stay hidden). When a screen is at least half on screen, fire its
+  // enterView triggers once, as Celtra would. The creative's own "run once"
+  // rules stop it running twice if Celtra fires it as well.
+  const viewed = new WeakSet();
+  setInterval(() => {
+    const w = adFrame();
+    if (!w) return;
+    const screens = new Set();
+    for (const el of w.document.querySelectorAll('[id^="celtra-object-"]')) { const sc = el.behavior?.parentScreen; if (sc) screens.add(sc); }
+    for (const sc of screens) {
+      if (viewed.has(sc) || !(sc.triggers || []).some((t) => t.type === 'enterView') || typeof sc.fireTriggers !== 'function') continue;
+      const node = sc.node;
+      if (!node) continue;
+      const full = node.getBoundingClientRect();
+      const seen = place(node);
+      if (!seen || full.width * full.height === 0 || (seen.w * seen.h) / (full.width * full.height) < 0.5) continue;
+      viewed.add(sc);
+      try { sc.fireTriggers('enterView'); console.log('[replay] fired "Ad scrolls into view" for screen', sc.name || sc.title || ''); } catch {}
+    }
+  }, 400);
 
   window.addEventListener('DOMContentLoaded', () => show('Offline replay', 'Click-throughs and trackers are shown here, not sent.', 'event', 4000));
 })();
