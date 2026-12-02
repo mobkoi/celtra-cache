@@ -35,6 +35,8 @@ const rewrite = (text) =>
     .replace(new RegExp(`(https?:)?\\\\/\\\\/${host}`, 'gi'),
       (_, proto, h) => `${proto ? 'http:' : ''}${local}${h}`.replace(/\//g, '\\/'));
 
+const shim = await readFile(new URL('./replay-shim.js', import.meta.url), 'utf8');
+
 const isText = (mime = '') => /html|javascript|css|json|text/.test(mime);
 
 http
@@ -44,8 +46,25 @@ http
       res.writeHead(302, { location: `/r/preview-sandbox.celtra.com/preview/${id}/frame?rp.standalonePreview=1` });
       return res.end();
     }
+    if (u.pathname === '/__replay/shim.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript', 'cache-control': 'no-store' });
+      return res.end(shim);
+    }
     const m = u.pathname.match(/^\/r\/([^/]+)(\/.*)$/);
     const key = m ? m[1] + m[2] : null;
+
+    // Tracking is never recorded or sent. Log it here and answer with nothing,
+    // so the page carries on. The injected shim shows it on the page.
+    if (m && m[1] === 'track.celtra.com') {
+      let body = '';
+      req.on('data', (d) => (body += d));
+      req.on('end', () => {
+        console.log('TRACKER', req.method, m[2], body.slice(0, 300) || u.search.slice(0, 300));
+        res.writeHead(204, { 'access-control-allow-origin': '*' });
+        res.end();
+      });
+      return;
+    }
     const entry = key && (exact.get(key + u.search) || byPath.get(key));
     if (!entry) {
       console.log('MISSING', req.url.replace(/[0-9a-f]{32,}/g, '<hash>').slice(0, 160));
@@ -56,7 +75,12 @@ http
     let body = content.text
       ? Buffer.from(content.text, content.encoding === 'base64' ? 'base64' : 'utf8')
       : Buffer.alloc(0);
-    if (isText(content.mimeType)) body = Buffer.from(rewrite(body.toString('utf8')));
+    if (isText(content.mimeType)) {
+      let text = rewrite(body.toString('utf8'));
+      // Load the shim first in every HTML page, before Celtra's own scripts.
+      if (/html/.test(content.mimeType)) text = text.replace(/<head[^>]*>/i, (h) => `${h}<script src="/__replay/shim.js"></script>`);
+      body = Buffer.from(text);
+    }
     res.writeHead(200, {
       'content-type': content.mimeType || 'application/octet-stream',
       'cache-control': 'no-store',
