@@ -112,6 +112,32 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
   document.documentElement.setAttribute('data-bs-theme', next);
   try { localStorage.setItem('theme', next); } catch {}
 });
+// Live log under the preview: what the viewer did, what the ad did, what it would report or open.
+(() => {
+  const list = document.getElementById('rp-log-list'), pv = document.getElementById('pv');
+  if (!list || !pv) return;
+  const empty = document.getElementById('rp-log-empty'), trackers = document.getElementById('rp-log-trackers');
+  const ICON = { run: 'player-play', action: 'hand-finger', event: 'bolt', link: 'external-link', tracker: 'antenna-bars-5', note: 'alert-circle', load: 'refresh' };
+  const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  window.mkLog = (kind, title, sub) => {
+    const li = document.createElement('li');
+    li.className = 'mk-log-' + kind;
+    li.innerHTML = '<span class="mk-log-icon"><i class="ti ti-' + (ICON[kind] || 'point') + '"></i></span><div><div class="mk-log-title"></div><div class="mk-log-sub"></div></div><time></time>';
+    li.querySelector('.mk-log-title').textContent = title;
+    li.querySelector('.mk-log-sub').textContent = sub || '';
+    li.querySelector('time').textContent = time();
+    li.hidden = kind === 'tracker' && !trackers.checked;
+    list.prepend(li);
+    while (list.children.length > 80) list.lastChild.remove();
+    empty.hidden = true;
+  };
+  addEventListener('message', (e) => {
+    if (e.source === pv.contentWindow && e.data && e.data.type === 'rp-log') window.mkLog(e.data.kind, e.data.title, e.data.sub);
+  });
+  trackers.addEventListener('change', () => list.querySelectorAll('.mk-log-tracker').forEach((li) => { li.hidden = !trackers.checked; }));
+  document.getElementById('rp-log-clear').addEventListener('click', () => { list.textContent = ''; empty.hidden = false; });
+  pv.addEventListener('load', () => window.mkLog('load', 'Preview loaded', 'The ad starts from the beginning.'));
+})();
 // Click point overlay on the creative preview (drawn by the replay shim).
 (() => {
   const data = document.getElementById('cp-data'), btn = document.getElementById('cp-toggle'), pv = document.getElementById('pv');
@@ -144,6 +170,7 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
       status.className = 'small text-center mt-2 text-secondary';
       status.textContent = 'Running ' + label + '…';
       pending = label;
+      window.mkLog?.('run', 'You ran ' + label, tr.querySelector('.mk-item-does')?.textContent.trim().replace(/\\s+/g, ' ') || '');
       send({ type: 'rp-hotspots-run', id: tr.dataset.cp, trigger: tr.dataset.trigger, gallery: tr.dataset.gallery || null, index: tr.dataset.index ?? null, content: tr.dataset.content || null });
       if (innerWidth < 768) pv.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
@@ -154,6 +181,19 @@ document.getElementById('theme-toggle')?.addEventListener('click', () => {
     if (e.source !== pv.contentWindow || !e.data || e.data.type !== 'rp-run-result') return;
     status.className = 'small text-center mt-2 ' + (e.data.ok ? 'text-secondary' : 'text-danger');
     status.textContent = e.data.ok ? 'Ran ' + pending + ' in the preview.' + (e.data.note ? ' ' + e.data.note : '') : e.data.note;
+    if (!e.data.ok || e.data.note) window.mkLog?.('note', e.data.ok ? 'Ran, but…' : 'Did not run', e.data.note || '');
+  });
+  // Rows whose point is not on screen in the preview right now look dimmed.
+  // Gallery and section swipe rows move the ad themselves, so they always run.
+  addEventListener('message', (e) => {
+    if (e.source !== pv.contentWindow || !e.data || e.data.type !== 'rp-visible') return;
+    const vis = new Set(e.data.ids);
+    document.querySelectorAll('[data-cp]').forEach((tr) => {
+      const always = tr.dataset.gallery || /^swipe-/.test(tr.dataset.trigger || '');
+      const off = !always && !vis.has(String(tr.dataset.cp));
+      tr.classList.toggle('mk-off', off);
+      tr.title = off ? 'Not on screen in the preview right now. Scroll the ad into view, or open the section or screen it sits in.' : 'Click to run it in the preview';
+    });
   });
 })();
 (() => {
@@ -606,6 +646,13 @@ export function creativeView(db, id, replay) {
         ${replay && hotspots.length ? `<div id="cp-legend" class="small text-secondary text-center mt-2" hidden><span class="cp-key ct"></span>Click-through <span class="cp-key ia ms-2"></span>Interaction · <span id="cp-count">0</span> of ${hotspots.length} on screen now. Others appear as the ad scrolls, animates or changes screen.</div>
         <div id="cp-status" class="small text-center mt-2" role="status"></div>
         <script type="application/json" id="cp-data">${JSON.stringify(hotspots).replace(/</g, '\\u003c')}</script>` : ''}
+        ${replay ? `<div class="mk-log mt-3 pt-3 border-top">
+          <div class="d-flex align-items-center gap-2 mb-1"><div class="subheader">Live log</div>
+            <label class="form-check form-check-inline small mb-0 ms-auto"><input class="form-check-input" type="checkbox" id="rp-log-trackers" checked><span class="form-check-label">Trackers</span></label>
+            <button class="btn btn-sm btn-ghost-secondary" id="rp-log-clear" type="button">Clear</button></div>
+          <div class="small text-secondary" id="rp-log-empty">What you do in the preview, what the ad does in response, and what it would report or open show here. Nothing is sent.</div>
+          <ol class="mk-log-list" id="rp-log-list" aria-live="polite"></ol>
+        </div>` : ''}
         ${check ? `<div class="mt-3 pt-3 border-top"><div class="subheader mb-1">Offline check</div>${check}</div>` : ''}
         ${replay ? `<div class="mt-2 small text-secondary">Recorded ${esc(replay.recording.recorded)} · ${replay.recording.requests} requests · ${mb(replay.recording.bytes)}</div>` : ''}
       </div></div></div>

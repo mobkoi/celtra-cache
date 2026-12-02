@@ -45,6 +45,11 @@
     console.log('[replay]', title, sub || '');
   };
 
+  // Lines for the live log on the catalog page (when the replay sits in it).
+  const tell = (kind, title, sub) => {
+    try { if (window.parent !== window) window.parent.postMessage({ type: 'rp-log', kind, title, sub: sub || '' }, '*'); } catch {}
+  };
+
   // ---- Decoding Celtra tracking URLs and beacon bodies ----
   const eventLabel = (e) => {
     if (!e || typeof e !== 'object') return String(e);
@@ -85,6 +90,7 @@
     if (pixels.length) parts.push(`${pixels.length} third-party pixel${pixels.length > 1 ? 's' : ''}: ${pixels.map((p) => original(String(p.url || p)).split('?')[0]).join(', ')}`);
     parts.push(`opens in ${how}`);
     show(`Click-through to ${target}`, parts.join(' · '), 'click', 7000);
+    tell('link', `Would open ${target}`, parts.join(' · '));
   };
 
   // ---- Tracking beacons ----
@@ -93,6 +99,7 @@
       const events = parseEvents(text);
       const labels = events.map(eventLabel);
       show(`Tracker fired: ${labels.join(', ') || 'beacon'}`, original(String(url)).split('?')[0], 'event');
+      tell('tracker', `Reported ${labels.join(', ') || 'a tracking event'}`, `${original(String(url)).split('?')[0]} · not sent`);
     };
     if (data instanceof Blob) data.text().then(read);
     else read(typeof data === 'string' ? data : '');
@@ -109,6 +116,16 @@
         w.SDKAdapter.prototype.__rpPatched = true;
         w.SDKAdapter.prototype.openBrowser = function (url, newWindow) { onClickThrough(String(url || ''), newWindow ? 'new window' : 'same window'); };
       }
+      // Custom events ("Reports intExpandSection2", video quartiles): the
+      // preview never sends them, so note each one as the creative reports it.
+      if (w.Creative && typeof w.Creative.trackCustomEventAction === 'function' && !w.Creative.__rpPatched) {
+        const orig = w.Creative.trackCustomEventAction;
+        w.Creative.__rpPatched = true;
+        w.Creative.trackCustomEventAction = function (ctx, args, ...rest) {
+          try { const name = args && args.name; if (name) { tell('tracker', `Reports ${name}`, 'Custom event · not sent'); if (window.parent === window) console.log('[replay] reports', name); } } catch {}
+          return orig.call(this, ctx, args, ...rest);
+        };
+      }
       if (w.__replayPatched) return;
       w.__replayPatched = true;
       w.open = (url) => {
@@ -121,8 +138,44 @@
       }
     } catch { /* cross-origin frame, skip */ }
   };
+  // What the viewer did, and what the ad did by itself: Celtra objects fire
+  // their triggers (tap, swipe, card comes into view...) through one shared
+  // method, so wrapping it once per frame catches real taps and simulated ones.
+  const TRIGGER = {
+    tap: 'Tap', doubleTap: 'Double tap', longPress: 'Long press', swipeLeft: 'Swipe left', swipeRight: 'Swipe right',
+    swipeUp: 'Swipe up', swipeDown: 'Swipe down', drag: 'Drag', dragEnd: 'Drag ends', shake: 'Shake', tilt: 'Tilt',
+    itemFocus: 'Card comes into view', enterView: 'Ad scrolls into view', exitView: 'Ad scrolls out of view',
+    videoComplete: 'Video ends', videoStart: 'Video starts', videoPlay: 'Video plays', videoPause: 'Video pauses',
+    appear: 'Appears', show: 'Screen appears', timer: 'Timer',
+  };
+  const USER = new Set(['tap', 'doubleTap', 'longPress', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'drag', 'dragEnd', 'shake', 'tilt']);
+  const recent = new Map();
+  const noteTrigger = (obj, type) => {
+    // Only triggers the creative set something up for are worth a line.
+    if (!obj || !(obj.triggers || []).some((t) => t.type === type)) return;
+    const name = obj.name || obj.title || `object ${obj.localId ?? ''}`.trim();
+    const key = `${type}|${name}`, now = Date.now();
+    if (now - (recent.get(key) || 0) < 300) return; // one gesture can fire twice
+    recent.set(key, now);
+    tell(USER.has(type) ? 'action' : 'event', `${TRIGGER[type] || type} · ${name}`, '');
+    if (window.parent === window) console.log('[replay]', TRIGGER[type] || type, '·', name);
+  };
+  const hookTriggers = (w) => {
+    try {
+      if (w.__rpTriggers) return;
+      const el = [...w.document.querySelectorAll('[id^="celtra-object-"]')].find((e) => e.behavior && typeof e.behavior.fireTriggers === 'function');
+      let p = el && el.behavior;
+      while (p && !Object.prototype.hasOwnProperty.call(p, 'fireTriggers')) p = Object.getPrototypeOf(p);
+      if (!p || typeof p.fireTriggers !== 'function') return;
+      w.__rpTriggers = true;
+      const orig = p.fireTriggers;
+      p.fireTriggers = function (type, ...rest) { try { noteTrigger(this, type); } catch {} return orig.call(this, type, ...rest); };
+      console.log('[replay] watching triggers in', w === window ? 'page' : 'ad frame');
+    } catch {}
+  };
   const walk = (w) => {
     patch(w);
+    hookTriggers(w);
     try { for (let i = 0; i < w.frames.length; i++) walk(w.frames[i]); } catch {}
   };
   walk(window);
@@ -152,7 +205,7 @@
   // The catalog page sends the creative's click points ({ id, kind, label }).
   // Celtra renders each object as an element with id "celtra-object-<localId>",
   // so each one is outlined where it sits right now, following scroll and animation.
-  let points = [], showAll = false, focus = null, layer = null, raf = 0, lastCount = -1;
+  let lastVis = null, points = [], showAll = false, focus = null, layer = null, raf = 0, lastCount = -1;
   const found = new Map();
   const findEl = (id) => {
     const hit = found.get(id);
@@ -197,7 +250,7 @@
   const shown = (el) => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
   const draw = () => {
     raf = 0;
-    if (!points.length) { layer?.remove(); layer = null; return; }
+    if (!points.length) { layer?.remove(); layer = null; lastVis = null; return; }
     if (!layer) {
       layer = document.createElement('div');
       layer.id = 'rp-hotspots';
@@ -214,13 +267,14 @@
     document.body.appendChild(layer); // keep it last, above the ad
     layer.classList.toggle('focus', showAll && focus != null);
     let count = 0;
+    const vis = [];
     for (const p of points) {
-      let box = layer.querySelector(`[data-id="${p.id}"]`);
       // With the overlay off, only the point being hovered or run is drawn.
-      if (!showAll && String(focus) !== String(p.id)) { box?.remove(); continue; }
+      let box = layer.querySelector(`[data-id="${p.id}"]`);
       const el = findEl(p.id);
       const r = el && shown(el) && place(el);
-      if (!r) { box?.remove(); continue; }
+      if (r) vis.push(p.id);
+      if (!r || (!showAll && String(focus) !== String(p.id))) { box?.remove(); continue; }
       count++;
       if (!box) {
         box = document.createElement('div');
@@ -233,7 +287,9 @@
       box.classList.toggle('on', String(focus) === String(p.id));
       Object.assign(box.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     }
-    if (count !== lastCount) { lastCount = count; try { parent.postMessage({ type: 'rp-hotspots-count', count }, '*'); } catch {} }
+    const v = vis.join('|');
+    if (v !== lastVis) { lastVis = v; try { parent.postMessage({ type: 'rp-visible', ids: vis.map(String) }, '*'); } catch {} }
+    if (showAll && count !== lastCount) { lastCount = count; try { parent.postMessage({ type: 'rp-hotspots-count', count }, '*'); } catch {} }
     raf = requestAnimationFrame(draw);
   };
   // Ask the catalog page for its click points once this listener is ready.
@@ -243,6 +299,7 @@
     if (e.data.type === 'rp-hotspots') {
       points = e.data.points || [];
       showAll = !!e.data.on;
+      lastVis = null;
       lastCount = -1;
       layer?.querySelectorAll('.hs').forEach((b) => b.remove());
       if (!raf) raf = requestAnimationFrame(draw);
@@ -443,7 +500,7 @@
       const seen = place(node);
       if (!seen || full.width * full.height === 0 || (seen.w * seen.h) / (full.width * full.height) < 0.5) continue;
       viewed.add(sc);
-      try { sc.fireTriggers('enterView'); console.log('[replay] fired "Ad scrolls into view" for screen', sc.name || sc.title || ''); } catch {}
+      try { sc.fireTriggers('enterView'); tell('event', `Ad scrolls into view · ${sc.name || sc.title || 'screen'}`, 'Fired by the replay, as Celtra would on a live page'); console.log('[replay] fired "Ad scrolls into view" for screen', sc.name || sc.title || ''); } catch {}
     }
   }, 400);
 

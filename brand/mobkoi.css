@@ -151,3 +151,19 @@ a.badge:hover{filter:brightness(.96)}
 .mk-stat-cell{text-align:right;font-variant-numeric:tabular-nums}
 .mk-kind-link{background:color-mix(in srgb,var(--mk-salmon) 40%,#fff);color:var(--mk-offblack)}
 .mk-odd{background:color-mix(in srgb,var(--mk-citrus) 18%,transparent)}
+
+/* Rows whose point is not on screen in the preview right now */
+.mk-item.mk-off{opacity:.55}
+.mk-item.mk-off .mk-item-does::after{content:"Not on screen right now";display:block;font-size:.75rem;color:var(--tblr-secondary)}
+/* Live log under the preview */
+.mk-log-list{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+.mk-log-list li{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;padding:6px 0;border-bottom:1px solid var(--tblr-border-color);font-size:.8125rem}
+.mk-log-list li:last-child{border-bottom:0}
+.mk-log-list li[hidden]{display:none}
+.mk-log-icon{width:22px;height:22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--tblr-bg-surface-secondary);font-size:.8rem}
+.mk-log-title{font-weight:500;word-break:break-word}
+.mk-log-sub{color:var(--tblr-secondary);font-size:.75rem;word-break:break-all}
+.mk-log-list time{color:var(--tblr-secondary);font-size:.7rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mk-log-run .mk-log-icon{background:var(--mk-sel-bg);color:var(--mk-sel-fg)}
+.mk-log-link .mk-log-icon{color:#306FDB}
+.mk-log-note .mk-log-title{color:var(--tblr-danger)}
