@@ -4,7 +4,9 @@
 //
 //   node daily.mjs                     normal run
 //   node daily.mjs --dry-run           list what it would do; only the index request is sent
-//   options: --max-campaigns 20  --max-creatives 25  --since 2026-12-01
+//   options: --max-campaigns 20  --max-creatives 25  --max-tags 50  --no-tag  --since 2026-12-01
+// After saving previews it tags synced creatives with Claude Haiku 5.5 (tag.mjs),
+// when ANTHROPIC_API_KEY is in .env.
 //
 // Gentle by design: Celtra API calls go one per second; creatives are
 // recorded one at a time; anything over the limits waits for the next run.
@@ -19,6 +21,7 @@ const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i
 const DRY = flag('dry-run');
 const MAX_CAMPAIGNS = Number(opt('max-campaigns', 20));
 const MAX_CREATIVES = Number(opt('max-creatives', 25));
+const MAX_TAGS = Number(opt('max-tags', 50));
 const here = new URL('.', import.meta.url).pathname;
 
 mkdirSync(`${here}data`, { recursive: true });
@@ -108,10 +111,32 @@ for (const k of toRecord) {
   log(`  ${status === 'replay_ok' ? 'synced' : status} ${k.id}  ${k.name}`);
 }
 
+// 4. Content tags: tag synced creatives that have none yet with Claude Haiku 5.5
+//    (tag.mjs), up to MAX_TAGS per run. Skipped without ANTHROPIC_API_KEY or with --no-tag.
+const runStarted = db.prepare('SELECT started_at FROM runs WHERE id = ?').get(runId).started_at;
+let tagged = { n: 0, cost: 0 };
+if (!DRY && !flag('no-tag')) {
+  if (!process.env.ANTHROPIC_API_KEY) log('Tagging skipped: no ANTHROPIC_API_KEY in .env.');
+  else {
+    const res = await new Promise((resolve) => {
+      const p = spawn(process.execPath, ['tag.mjs', '--limit', String(MAX_TAGS)], { cwd: here, stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      p.stdout.on('data', (d) => (out += d));
+      p.stderr.on('data', (d) => (out += d));
+      const timer = setTimeout(() => p.kill('SIGKILL'), 20 * 60e3);
+      p.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
+    });
+    tagged = db.prepare('SELECT COUNT(*) n, COALESCE(SUM(cost_usd), 0) cost FROM content_tags WHERE tagged_at >= ?').get(runStarted);
+    if (res.code !== 0) errors.push(`tagging: ${res.out.split('\n').filter(Boolean).slice(-1)[0] || 'exit ' + res.code}`);
+    for (const line of res.out.split('\n').filter((l) => /FAILED|no tags/.test(l))) errors.push(`tag ${line.trim().slice(0, 160)}`);
+    log(`Tagged ${tagged.n} creatives with Claude Haiku 5.5 for $${tagged.cost.toFixed(4)}.`);
+  }
+}
+
 db.prepare(`UPDATE runs SET finished_at=?, campaigns_found=?, campaigns_synced=?, campaigns_left=?, creatives_recorded=?, creatives_left=?,
-    api_requests=?, errors=?, status=? WHERE id=?`)
+    api_requests=?, errors=?, status=?, creatives_tagged=?, tag_cost_usd=? WHERE id=?`)
   .run(new Date().toISOString(), candidates.length, JSON.stringify(synced), Math.max(0, candidates.length - toSync.length),
     JSON.stringify(recorded), Math.max(0, pending.length - toRecord.length), celtra.requests, JSON.stringify(errors),
-    errors.length && !synced.length && !recorded.length && !DRY ? 'failed' : 'done', runId);
+    errors.length && !synced.length && !recorded.length && !DRY ? 'failed' : 'done', tagged.n, tagged.cost, runId);
 const ok = recorded.filter((r) => r.status === 'replay_ok').length;
-log(`Run ${runId} done: ${synced.length} campaigns synced, ${ok} of ${recorded.length} creatives synced, ${errors.length} errors, ${celtra.requests} API requests.`);
+log(`Run ${runId} done: ${synced.length} campaigns synced, ${ok} of ${recorded.length} creatives synced, ${tagged.n} tagged, ${errors.length} errors, ${celtra.requests} API requests.`);

@@ -22,16 +22,22 @@ const ADDED_COLUMNS = {
     folder_clazz: 'TEXT', countries: 'TEXT', goals: 'TEXT', creative_count: 'INTEGER', archived_creative_count: 'INTEGER',
     placement_count: 'INTEGER', creative_formats: 'TEXT', subfolder_count: 'INTEGER', synced_at: 'TEXT',
   },
+  runs: { creatives_tagged: 'INTEGER', tag_cost_usd: 'REAL' },
   creatives: {
     template_name: 'TEXT', workflow_status: 'TEXT', is_published: 'INTEGER', version: 'INTEGER', source_creative_id: 'TEXT',
     destinations: 'TEXT', authoring_url: 'TEXT',
   },
 };
 function migrate(db) {
+  // Tables first, then any columns they gained later.
+  createLaterTables(db);
   for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
     const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
     for (const [col, type] of Object.entries(cols)) if (!have.has(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
   }
+}
+
+function createLaterTables(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS placements (
       id            TEXT PRIMARY KEY,

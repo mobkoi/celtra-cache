@@ -534,7 +534,7 @@ export function discoveryView(db, { schedule }) {
   const list = (s) => { try { return JSON.parse(s) || []; } catch { return []; } };
   const body = `${pageHeader({ pretitle: 'Archive', title: 'Discovery', sub: `${esc(schedule)} Finds campaigns that are new or changed, syncs their details, then saves a preview of each creative. Anything over the per-run limits waits for the next run.` })}
   <div class="page-body"><div class="container-xl"><div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
-    <thead><tr><th>Run</th><th>Started</th><th>Window from</th><th class="text-end">Campaigns</th><th class="text-end">Creatives</th><th class="text-end">API requests</th><th>Status</th></tr></thead>
+    <thead><tr><th>Run</th><th>Started</th><th>Window from</th><th class="text-end">Campaigns</th><th class="text-end">Creatives</th><th class="text-end">Tagged</th><th class="text-end">API requests</th><th>Status</th></tr></thead>
     <tbody>${runs.map((r) => {
       const rec = list(r.creatives_recorded);
       const okN = rec.filter((x) => x.status === 'replay_ok').length;
@@ -544,9 +544,10 @@ export function discoveryView(db, { schedule }) {
         <td class="text-secondary text-nowrap">${esc(day(r.since))}</td>
         <td class="text-end">${list(r.campaigns_synced).length} synced${r.campaigns_found != null ? ` <span class="text-secondary small">of ${r.campaigns_found} found${r.campaigns_left ? `, ${r.campaigns_left} left` : ''}</span>` : ''}</td>
         <td class="text-end">${okN} synced${rec.length - okN ? ` <span class="text-danger small">${rec.length - okN} failed</span>` : ''}${r.creatives_left ? ` <span class="text-secondary small">${r.creatives_left} waiting</span>` : ''}</td>
+        <td class="text-end">${r.creatives_tagged != null ? `${r.creatives_tagged} <span class="text-secondary small">$${Number(r.tag_cost_usd || 0).toFixed(3)}</span>` : '<span class="text-secondary">—</span>'}</td>
         <td class="text-end text-secondary">${r.api_requests ?? ''}</td>
         <td>${r.status === 'done' ? (errs.length ? `<span class="badge bg-yellow-lt" title="${esc(errs.join('\n'))}">Done, ${errs.length} errors</span>` : '<span class="badge bg-green-lt">Done</span>') : r.status === 'running' ? '<span class="badge bg-blue-lt">Running</span>' : `<span class="badge bg-red-lt" title="${esc(errs.join('\n'))}">Failed</span>`}</td></tr>`;
-    }).join('') || '<tr><td colspan="7"><div class="empty"><p class="empty-title">No runs yet</p></div></td></tr>'}</tbody>
+    }).join('') || '<tr><td colspan="8"><div class="empty"><p class="empty-title">No runs yet</p></div></td></tr>'}</tbody>
   </table></div></div></div></div>`;
   return layout({ title: 'Discovery · Celtra archive', active: 'discovery', body });
 }
