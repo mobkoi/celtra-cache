@@ -66,6 +66,10 @@ export function layout({ title, active = '', q = '', body, extraHead = '' }) {
 .mono{font-family:var(--tblr-font-monospace);font-size:.8rem}
 .text-truncate-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #results.loading{opacity:.55;transition:opacity .1s}
+.cp-key{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px;border:2px solid}
+.cp-key.ct{border-color:#FF8686;background:rgba(255,134,134,.35)}.cp-key.ia{border-color:#A7A9FF;background:rgba(167,169,255,.35);border-style:dashed}
+#cp-toggle[aria-pressed=true]{background:var(--tblr-primary);color:var(--tblr-primary-fg);border-color:var(--tblr-primary)}
+tr[data-cp]{cursor:default}tr[data-cp].cp-on td{background:var(--tblr-bg-surface-secondary)}
 </style>${extraHead}
 </head><body>
 <div class="page">
@@ -90,6 +94,31 @@ ${SCRIPTS}
 
 // Live search (debounced, swaps #results) and the Sync details buttons.
 const SCRIPTS = `<script>
+// Click point overlay on the creative preview (drawn by the replay shim).
+(() => {
+  const data = document.getElementById('cp-data'), btn = document.getElementById('cp-toggle'), pv = document.getElementById('pv');
+  if (!data || !btn || !pv) return;
+  const points = JSON.parse(data.textContent);
+  let on = false;
+  const send = (msg) => { try { pv.contentWindow.postMessage(msg, '*'); } catch {} };
+  const sync = () => send({ type: 'rp-hotspots', on, points });
+  btn.addEventListener('click', () => {
+    on = !on;
+    btn.setAttribute('aria-pressed', String(on));
+    btn.lastChild.textContent = on ? 'Hide click points' : 'Show click points';
+    document.getElementById('cp-legend').hidden = !on;
+    sync();
+  });
+  pv.addEventListener('load', () => on && setTimeout(sync, 300));
+  addEventListener('message', (e) => {
+    if (e.source === pv.contentWindow && e.data && e.data.type === 'rp-hotspots-count') document.getElementById('cp-count').textContent = e.data.count;
+  });
+  // Hovering a click point row highlights it on the preview (and turns the overlay on).
+  document.querySelectorAll('tr[data-cp]').forEach((tr) => {
+    tr.addEventListener('mouseenter', () => { if (!on) btn.click(); tr.classList.add('cp-on'); send({ type: 'rp-hotspots-focus', id: tr.dataset.cp }); });
+    tr.addEventListener('mouseleave', () => { tr.classList.remove('cp-on'); send({ type: 'rp-hotspots-focus', id: null }); });
+  });
+})();
 (() => {
   const form = document.querySelector('form[data-live]');
   if (form) {
@@ -458,6 +487,9 @@ export function creativeView(db, id, replay) {
   }).join('');
 
   const clicks = clickPointsCard(db, id, m.name);
+  // Click points to outline on the playing preview, one per Celtra object.
+  const hotspots = [...new Map(db.prepare(`SELECT object_local_id id, kind, COALESCE(label, object_name) label FROM click_points
+    WHERE creative_id = ? AND kind IN ('click-through', 'interaction') ORDER BY kind, rowid`).all(id).map((p) => [p.id, p])).values()];
   const tagRow = db.prepare('SELECT * FROM content_tags WHERE creative_id = ?').get(id);
   const content = tagRow ? contentCard(tagRow) : '';
 
@@ -501,10 +533,12 @@ export function creativeView(db, id, replay) {
           <tbody>${rows || '<tr><td colspan="8" class="text-secondary">No files listed.</td></tr>'}</tbody></table></div></div>
     </div>
     <div class="col-md-5"><div class="card sticky-preview"><div class="card-header"><h3 class="card-title">Preview</h3>
-        ${replay ? `<div class="card-actions"><button class="btn btn-sm" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh me-1"></i>Reload</button></div>` : ''}</div>
+        ${replay ? `<div class="card-actions d-flex gap-2">${hotspots.length ? `<button class="btn btn-sm" id="cp-toggle" aria-pressed="false"><i class="ti ti-pointer me-1"></i>Show click points</button>` : ''}<button class="btn btn-sm" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh me-1"></i>Reload</button></div>` : ''}</div>
       <div class="card-body">
         <div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div>
         ${replay ? `<div class="text-secondary small text-center mt-2">Scroll inside the phone to reveal the ad. Clicks show a message instead of leaving.</div>` : ''}
+        ${replay && hotspots.length ? `<div id="cp-legend" class="small text-secondary text-center mt-2" hidden><span class="cp-key ct"></span>Click-through <span class="cp-key ia ms-2"></span>Interaction · <span id="cp-count">0</span> of ${hotspots.length} on screen now. Others appear as the ad scrolls, animates or changes screen.</div>
+        <script type="application/json" id="cp-data">${JSON.stringify(hotspots).replace(/</g, '\\u003c')}</script>` : ''}
         ${check ? `<div class="mt-3 pt-3 border-top"><div class="subheader mb-1">Offline check</div>${check}</div>` : ''}
         ${replay ? `<div class="mt-2 small text-secondary">Recorded ${esc(replay.recording.recorded)} · ${replay.recording.requests} requests · ${mb(replay.recording.bytes)}</div>` : ''}
       </div></div></div>
@@ -539,7 +573,7 @@ function clickPointsCard(db, id, creativeName) {
     const odd = p.kind === 'click-through' && mainHost && host(p.url) !== mainHost;
     // Trigger, position and destination sit under the label, so the table stays narrow.
     const detail = [p.trigger, where(p) && `${where(p)}${p.parent ? ` in ${p.parent}` : ''}`, p.hidden_initially && 'hidden at start'].filter(Boolean).join(' · ');
-    return `<tr${odd ? ' class="table-warning"' : ''}>
+    return `<tr data-cp="${esc(p.object_local_id)}"${odd ? ' class="table-warning"' : ''}>
       <td><span class="fw-medium">${esc(p.label || p.object_name || '')}</span>
         <div class="small text-secondary">${esc(p.object_clazz)}${p.object_name && p.object_name !== p.label ? ` “${esc(p.object_name)}”` : ''}${detail ? ` · ${esc(detail)}` : ''}</div>
         ${p.kind === 'click-through' ? `<div class="small">Opens ${esc(host(p.url))}${odd ? ' <span class="badge bg-yellow-lt">Different site, possibly a leftover</span>' : ''}</div>` : ''}</td>

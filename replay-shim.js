@@ -140,5 +140,101 @@
     }
   }, true);
 
+  // ---- Click point overlay ----
+  // The catalog page sends the creative's click points ({ id, kind, label }).
+  // Celtra renders each object as an element with id "celtra-object-<localId>",
+  // so each one is outlined where it sits right now, following scroll and animation.
+  let points = [], focus = null, layer = null, raf = 0, lastCount = -1;
+  const found = new Map();
+  const findEl = (id) => {
+    const hit = found.get(id);
+    if (hit && hit.isConnected) return hit;
+    const look = (w) => {
+      try {
+        const el = w.document.getElementById(`celtra-object-${id}`);
+        if (el) return el;
+        for (let i = 0; i < w.frames.length; i++) { const r = look(w.frames[i]); if (r) return r; }
+      } catch {}
+      return null;
+    };
+    const el = look(window);
+    if (el) found.set(id, el);
+    return el;
+  };
+  // Rectangle in this page's viewport, clipped by every frame it sits in.
+  const place = (el) => {
+    const r = el.getBoundingClientRect();
+    let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom;
+    let w = el.ownerDocument.defaultView;
+    while (w && w !== window) {
+      const fe = w.frameElement;
+      if (!fe) return null;
+      const fr = fe.getBoundingClientRect();
+      const ox = fr.left + fe.clientLeft, oy = fr.top + fe.clientTop;
+      x1 = Math.max(x1 + ox, fr.left); y1 = Math.max(y1 + oy, fr.top);
+      x2 = Math.min(x2 + ox, fr.right); y2 = Math.min(y2 + oy, fr.bottom);
+      // Ads like interscrollers sit in a frame taller than the window they show
+      // through; the window is an ancestor that clips (overflow or clip:rect).
+      for (let a = fe.parentElement; a && a !== fe.ownerDocument.body; a = a.parentElement) {
+        const cs = getComputedStyle(a);
+        if (cs.overflow === 'visible' && cs.clip === 'auto') continue;
+        const ar = a.getBoundingClientRect();
+        x1 = Math.max(x1, ar.left); y1 = Math.max(y1, ar.top); x2 = Math.min(x2, ar.right); y2 = Math.min(y2, ar.bottom);
+      }
+      w = w.parent;
+    }
+    x1 = Math.max(x1, 0); y1 = Math.max(y1, 0); x2 = Math.min(x2, innerWidth); y2 = Math.min(y2, innerHeight);
+    return x2 - x1 > 3 && y2 - y1 > 3 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null;
+  };
+  const shown = (el) => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
+  const draw = () => {
+    raf = 0;
+    if (!points.length) { layer?.remove(); layer = null; return; }
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'rp-hotspots';
+      layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646';
+      const st = document.createElement('style');
+      st.textContent = `#rp-hotspots .hs{position:fixed;box-sizing:border-box;border:2px solid;border-radius:6px;transition:opacity .15s}
+        #rp-hotspots .hs.ct{border-color:#FF8686;background:rgba(255,134,134,.18)}
+        #rp-hotspots .hs.ia{border-color:#A7A9FF;background:rgba(167,169,255,.2);border-style:dashed}
+        #rp-hotspots .hs span{position:absolute;left:2px;top:2px;max-width:calc(100% - 4px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 10px/1.3 Inter,-apple-system,system-ui,sans-serif;color:#1D1D1D;padding:2px 6px;border-radius:999px}
+        #rp-hotspots .hs.ct span{background:#FF8686}#rp-hotspots .hs.ia span{background:#A7A9FF}
+        #rp-hotspots.focus .hs{opacity:.15}#rp-hotspots.focus .hs.on{opacity:1;border-width:3px}`;
+      layer.appendChild(st);
+    }
+    document.body.appendChild(layer); // keep it last, above the ad
+    layer.classList.toggle('focus', focus != null);
+    let count = 0;
+    for (const p of points) {
+      let box = layer.querySelector(`[data-id="${p.id}"]`);
+      const el = findEl(p.id);
+      const r = el && shown(el) && place(el);
+      if (!r) { box?.remove(); continue; }
+      count++;
+      if (!box) {
+        box = document.createElement('div');
+        box.dataset.id = p.id;
+        box.className = `hs ${p.kind === 'click-through' ? 'ct' : 'ia'}`;
+        box.innerHTML = '<span></span>';
+        box.firstChild.textContent = p.label || p.kind;
+        layer.appendChild(box);
+      }
+      box.classList.toggle('on', String(focus) === String(p.id));
+      Object.assign(box.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+    }
+    if (count !== lastCount) { lastCount = count; try { parent.postMessage({ type: 'rp-hotspots-count', count }, '*'); } catch {} }
+    raf = requestAnimationFrame(draw);
+  };
+  window.addEventListener('message', (e) => {
+    if (e.source !== window.parent || !e.data || typeof e.data !== 'object') return;
+    if (e.data.type === 'rp-hotspots') {
+      points = e.data.on ? (e.data.points || []) : [];
+      lastCount = -1;
+      layer?.querySelectorAll('.hs').forEach((b) => b.remove());
+      if (!raf) raf = requestAnimationFrame(draw);
+    } else if (e.data.type === 'rp-hotspots-focus') focus = e.data.id ?? null;
+  });
+
   window.addEventListener('DOMContentLoaded', () => show('Offline replay', 'Click-throughs and trackers are shown here, not sent.', 'event', 4000));
 })();

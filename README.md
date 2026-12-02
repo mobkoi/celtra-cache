@@ -205,6 +205,7 @@ The `creativeClickEvents`, `destinationEvents` and `trackingEvents` fields list 
 - **Click counts:** counts come from Cube's `creative_engagements`, by creative name and event name, and are matched to labels after normalising (`clickSiteImg9-Panel2` is `Image 9 - Panel 2`). They are stored in `click_stats` as a snapshot. The app has no Cube access, so the snapshot is refreshed by hand for now.
 - **Cube coverage:** coverage is thin for the archive. Of the 25 saved creatives, only Nike's served copy is in Cube ("…PGMISCRL…", 1.53 million views), and all 19 of its events match a click point, e.g. Click Footer 505 clicks. The app looks up the creative's name and its "PG" twin.
 - **Creative page:** the Click points panel lists click-throughs and interactions with trigger, position and destination, plus clicks and rate where Cube has them. It flags click-throughs to a different site than the rest as "possibly a leftover", e.g. Grand Seiko's tiffany.com and mobkoi.com clicks.
+- **On the preview:** Celtra renders each object as an element with id `celtra-object-<localId>`, the same id stored in `click_points`. "Show click points" on the creative page outlines click-throughs (salmon) and interactions (lavender, dashed) on the playing replay, following scroll and animation and clipped to the ad's visible window. Hovering a row in the Click points panel highlights that one. Points on screens or tabs not shown yet appear when the ad reaches them. Drawn by `replay-shim.js`; nothing is sent anywhere.
 
 ### 20-creative sample, 2026-12-02
 
