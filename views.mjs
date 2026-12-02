@@ -36,6 +36,8 @@ export function layout({ title, active = '', q = '', body, extraHead = '' }) {
 <script>document.documentElement.setAttribute('data-bs-theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
 <link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
 <link rel="stylesheet" href="/vendor/icons/tabler-icons.min.css">
+<link rel="stylesheet" href="/vendor/inter/index.css">
+<link rel="stylesheet" href="/vendor/brand/mobkoi.css">
 <style>
 .awaiting{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--tblr-secondary);background:var(--tblr-bg-surface-secondary);width:100%;height:100%;font-size:.75rem}
 .awaiting .ti{font-size:1.4rem;opacity:.7}
@@ -69,7 +71,7 @@ export function layout({ title, active = '', q = '', body, extraHead = '' }) {
 <div class="page">
   <header class="navbar navbar-expand-md d-print-none">
     <div class="container-xl">
-      <a href="/" class="navbar-brand navbar-brand-autodark pe-3"><i class="ti ti-archive me-2"></i>Celtra archive</a>
+      <a href="/" class="navbar-brand mk-brand pe-4" aria-label="Mobkoi Celtra archive"><img class="mk-logo-light" src="/vendor/brand/mobkoi-wordmark.svg" alt="Mobkoi"><img class="mk-logo-dark" src="/vendor/brand/mobkoi-wordmark-white.svg" alt=""><span class="mk-app">Celtra archive</span></a>
       <ul class="navbar-nav">${nav('/', 'campaigns', 'building-store', 'Campaigns')}${nav('/creatives', 'creatives', 'layout-grid', 'Creatives')}${nav('/discovery', 'discovery', 'refresh', 'Discovery')}</ul>
       <form class="ms-auto d-none d-md-flex" action="/creatives" method="get" role="search" style="min-width:320px">
         <div class="input-icon w-100"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
@@ -228,8 +230,8 @@ export function campaignsView(db, u, { canSync, lastRun }) {
       (SELECT COUNT(*) FROM campaigns WHERE synced_at IS NOT NULL) details, (SELECT COUNT(*) FROM creatives) creatives,
       (SELECT COUNT(DISTINCT creative_id) FROM captures WHERE status='replay_ok') previews, (SELECT COUNT(*) FROM placements) placements`).get();
   const stat = (n, label, icon, color) => `<div class="col-6 col-md"><div class="card card-sm"><div class="card-body"><div class="row align-items-center">
-    <div class="col-auto"><span class="bg-${color} text-white avatar"><i class="ti ti-${icon}"></i></span></div>
-    <div class="col"><div class="font-weight-medium">${num(n)}</div><div class="text-secondary small">${label}</div></div></div></div></div></div>`;
+    <div class="col-auto"><span class="avatar mk-stat-icon"><i class="ti ti-${icon}"></i></span></div>
+    <div class="col"><div class="mk-stat">${num(n)}</div><div class="text-secondary small">${label}</div></div></div></div></div></div>`;
 
   const body = `${pageHeader({ pretitle: 'Archive', title: 'Campaigns', sub: lastRun ? `Daily discovery last ran ${esc(ago(lastRun.started_at))}: ${lastRun.summary}. <a href="/discovery">Details</a>` : 'Daily discovery has not run yet.' })}
   <div class="page-body"><div class="container-xl">

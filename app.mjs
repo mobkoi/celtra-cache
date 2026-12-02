@@ -28,7 +28,7 @@ const send = (res, status, body, type = 'text/html; charset=utf-8') => { res.wri
 const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json');
 
 // Static files from node_modules: Tabler CSS/JS and its icon font.
-const VENDOR = { tabler: join(here, 'node_modules/@tabler/core/dist'), icons: join(here, 'node_modules/@tabler/icons-webfont/dist') };
+const VENDOR = { tabler: join(here, 'node_modules/@tabler/core/dist'), icons: join(here, 'node_modules/@tabler/icons-webfont/dist'), inter: join(here, 'node_modules/@fontsource-variable/inter'), brand: join(here, 'brand') };
 const MIME = { '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.png': 'image/png' };
 function sendFile(res, file, maxAge = 86400) {
   if (!existsSync(file) || !statSync(file).isFile()) return send(res, 404, 'Not found', 'text/plain');
@@ -65,7 +65,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === SHIM_PATH) return send(res, 200, shim, 'text/javascript');
     const rm = u.pathname.match(/^\/c\/([0-9a-z]+)\/r\/(.+)$/);
     if (rm) return hasCapture(rm[1]) ? (await getReplay(rm[1])).handle(req, res, rm[2], u.search) : send(res, 404, 'No capture', 'text/plain');
-    const vm = u.pathname.match(/^\/vendor\/(tabler|icons)\/(.+)$/);
+    const vm = u.pathname.match(/^\/vendor\/(tabler|icons|inter|brand)\/(.+)$/);
     if (vm) {
       const file = normalize(join(VENDOR[vm[1]], vm[2]));
       return file.startsWith(VENDOR[vm[1]]) ? sendFile(res, file) : send(res, 403, 'Forbidden', 'text/plain');
