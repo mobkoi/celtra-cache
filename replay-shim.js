@@ -267,24 +267,65 @@
     return look(window);
   };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const drag = async (dir) => {
+  // The screen showing now (others are in the page at zero size).
+  const visibleScreen = (w) => [...w.document.querySelectorAll('.celtra-screen')]
+    .map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => b[1].width * b[1].height - a[1].width * a[1].height)[0]?.[0];
+  // Drag by exactly `dx` pixels (negative = to the left), slowly, then hold
+  // still before letting go, so swipe code with momentum adds nothing.
+  const dragBy = async (dx) => {
     const w = adFrame();
-    if (!w) return false;
-    // The screen showing now (others are in the page at zero size).
-    const screenEl = [...w.document.querySelectorAll('.celtra-screen')]
-      .map((e) => [e, e.getBoundingClientRect()]).sort((a, b) => b[1].width * b[1].height - a[1].width * a[1].height)[0]?.[0];
+    const screenEl = w && visibleScreen(w);
     if (!screenEl) return false;
     const r = screenEl.getBoundingClientRect();
     const y = r.top + r.height * 0.4;
-    // A short, unhurried drag (35% of the width over half a second), so swipe
-    // code with momentum moves one section, not several.
-    const [x0, x1] = dir === 'right' ? [r.left + r.width * 0.3, r.left + r.width * 0.65] : [r.left + r.width * 0.65, r.left + r.width * 0.3];
+    const x0 = dx < 0 ? r.left + r.width * 0.9 : r.left + r.width * 0.1;
+    const x1 = x0 + dx;
     const target = w.document.elementFromPoint(x0, y) || screenEl;
-    const fire = (type, x, el = target) => el.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, view: w, clientX: x, clientY: y, screenX: x, screenY: y, buttons: type === 'mouseup' ? 0 : 1 }));
+    const fire = (type, x) => target.dispatchEvent(new w.MouseEvent(type, { bubbles: true, cancelable: true, view: w, button: 0, clientX: x, clientY: y, screenX: x, screenY: y, buttons: type === 'mouseup' ? 0 : 1 }));
     fire('mousedown', x0);
-    for (let i = 1; i <= 24; i++) { await sleep(20); fire('mousemove', x0 + ((x1 - x0) * i) / 24); }
-    await sleep(60);
+    const steps = 30;
+    for (let i = 1; i <= steps; i++) { await sleep(16); fire('mousemove', x0 + (dx * i) / steps); }
+    // Still for a moment: the velocity the swipe code measures drops to zero.
+    for (let i = 0; i < 6; i++) { await sleep(30); fire('mousemove', x1); }
     fire('mouseup', x1);
+    return true;
+  };
+  // Custom swipe content (e.g. Grand Seiko's "SwipeContent" with Section 1-3):
+  // where each section starts, and how far the content has moved now.
+  const sections = () => {
+    const w = adFrame();
+    if (!w) return null;
+    const objs = [...w.document.querySelectorAll('[id^="celtra-object-"]')];
+    const content = objs.find((e) => /swipe ?content/i.test(e.behavior?.name || ''));
+    const screenEl = visibleScreen(w);
+    if (!content || !screenEl) return null;
+    const cr = content.getBoundingClientRect(), sr = screenEl.getBoundingClientRect();
+    const stops = objs.filter((e) => content.contains(e) && e !== content && /^section\s*\d+$/i.test(e.behavior?.name || ''))
+      .map((e) => Math.round(e.getBoundingClientRect().left - cr.left));
+    const maxScroll = Math.max(0, cr.width - sr.width);
+    const sorted = [...new Set([0, ...stops.map((x) => Math.min(x, maxScroll)), maxScroll])].sort((a, b) => a - b);
+    // Stops closer than a quarter screen apart are one place (Seiko reports a
+    // "Section 3" 47 px after Section 2); the end of the content always stays.
+    const uniq = [];
+    for (const x of sorted) {
+      if (!uniq.length || x - uniq[uniq.length - 1] >= sr.width / 4) uniq.push(x);
+      else if (x === maxScroll) uniq[uniq.length - 1] = x;
+    }
+    return { stops: uniq, at: Math.round(sr.left - cr.left), width: sr.width };
+  };
+  // Swipe one section left or right. Without named sections, drag most of a screen width.
+  const swipe = async (dir) => {
+    const sec = sections();
+    if (!sec) return dragBy(dir === 'left' ? -0.8 * (visibleScreen(adFrame())?.getBoundingClientRect().width || 300) : 0.8 * (visibleScreen(adFrame())?.getBoundingClientRect().width || 300));
+    const next = dir === 'left' ? sec.stops.find((x) => x > sec.at + 4) : [...sec.stops].reverse().find((x) => x < sec.at - 4);
+    if (next == null) return true; // already at the end
+    // A drag longer than the screen goes in parts.
+    let left = sec.at - next;
+    while (Math.abs(left) > 1) {
+      const part = Math.sign(left) * Math.min(Math.abs(left), sec.width * 0.8);
+      await dragBy(part);
+      left -= part;
+    }
     return true;
   };
   // Is this element horizontally inside the ad's visible area?
@@ -300,7 +341,8 @@
       const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
       const adEl = document.querySelector('.ad-placeholder');
       if (adEl) { adEl.scrollIntoView({ block: 'start', behavior: 'instant' }); await sleep(300); }
-      return reply(await drag(trigger === 'swipe-right' ? 'right' : 'left'), 'The ad has not loaded yet.');
+      const ok = await swipe(trigger === 'swipe-right' ? 'right' : 'left');
+      return reply(ok, ok ? '' : 'The ad has not loaded yet.');
     }
     // A gallery sitting in a section that is off to the side: swipe the ad
     // across (as a viewer would) until the gallery is in view, then move it on.
@@ -308,7 +350,8 @@
       const g = findEl(galleryId);
       if (g && !inView(g)) {
         document.querySelector('.ad-placeholder')?.scrollIntoView({ block: 'start', behavior: 'instant' });
-        for (let i = 0; i < 4 && !inView(g); i++) { await drag(g.getBoundingClientRect().left < 0 ? 'right' : 'left'); await sleep(900); }
+        await sleep(300);
+        for (let i = 0; i < 4 && !inView(g); i++) { await swipe(g.getBoundingClientRect().left < 0 ? 'right' : 'left'); await sleep(900); }
       }
     }
     const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
