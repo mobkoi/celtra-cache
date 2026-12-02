@@ -189,6 +189,10 @@ A creative's file list in Celtra includes files that nothing in the ad uses. The
 - **In tagging:** tagging only sends images the ad uses, which nearly halved Bulgari's input tokens. It also checks each image's real type from its bytes, because one Bulgari file was served as a JPEG but is not one.
 - **Pre-fetch:** the pre-fetch step still saves unused files, so the archive keeps everything the creative held.
 
+### Video recordings of creatives (deferred 2026-12-02)
+
+No video of each creative in action is made yet: the scroll, taps and autoplay. That was deferred because it can be done later, offline. Playwright can record the replay's scripted session from the saved copy, with no request to Celtra, so saved creatives can get videos at any time. Interscrollers and autoplay video would record well. Creatives that need specific taps or swipes need a scripted session to show their best part. Mobkoi branding and client usage rights are separate steps (see [[creative-and-asset-library]]).
+
 ### Content tagging (deferred 2026-12-02)
 
 Celtra's Sector field only covers 2024 onwards (92 to 100% filled; 2 to 7% for 2015 to 2023), and it has no gambling or alcohol value. Two ways to add content tags were explored. Neither is built.
