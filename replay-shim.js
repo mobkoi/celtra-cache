@@ -335,13 +335,17 @@
     return r.width > 0 && r.left > -r.width / 2 && r.right < vw + r.width / 2;
   };
 
+  // Scroll only the replay page itself. scrollIntoView would also scroll the
+  // catalog page around the preview, so the panel jumps on every run.
+  const showInFrame = (node) => { if (node) window.scrollTo({ top: node.getBoundingClientRect().top + window.scrollY, behavior: 'instant' }); };
+
   // A gallery row swipes the gallery itself (next card, or straight to a card),
   // so its own item-in-view triggers fire as they would for a viewer.
   const run = async (id, trigger, galleryId, itemIndex, contentName) => {
     if (trigger === 'swipe-left' || trigger === 'swipe-right') {
       const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
       const adEl = document.querySelector('.ad-placeholder');
-      if (adEl) { adEl.scrollIntoView({ block: 'start', behavior: 'instant' }); await sleep(300); }
+      if (adEl) { showInFrame(adEl); await sleep(300); }
       const ok = await swipe(trigger === 'swipe-right' ? 'right' : 'left', contentName);
       return reply(ok, ok ? '' : 'The ad has not loaded yet.');
     }
@@ -350,7 +354,7 @@
     // phones and for mouse hover elsewhere, so both are sent.
     if (trigger === 'reveal') {
       const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
-      document.querySelector('.ad-placeholder')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      showInFrame(document.querySelector('.ad-placeholder'));
       await sleep(300);
       // The hotspots often become active only after the ad's intro animation:
       // wait (up to 6 s) until this one has a size on screen.
@@ -384,7 +388,7 @@
     if (galleryId != null) {
       const g = findEl(galleryId);
       if (g && !inView(g)) {
-        document.querySelector('.ad-placeholder')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+        showInFrame(document.querySelector('.ad-placeholder'));
         await sleep(300);
         for (let i = 0; i < 4 && !inView(g); i++) { await swipe(g.getBoundingClientRect().left < 0 ? 'right' : 'left'); await sleep(900); }
       }
@@ -399,7 +403,7 @@
     if (!place(el)) {
       let w = el.ownerDocument.defaultView, fe = null;
       while (w && w !== window) { fe = w.frameElement; w = w.parent; }
-      (document.querySelector('.ad-placeholder') || fe)?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      showInFrame(document.querySelector('.ad-placeholder') || fe);
     }
     focus = id;
     setTimeout(() => {

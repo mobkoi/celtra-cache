@@ -19,7 +19,6 @@ import { campaignsView, creativesView, campaignView, creativeView, discoveryView
 const port = Number(process.argv[2] || process.env.PORT || 4320);
 const here = new URL('.', import.meta.url).pathname;
 const db = openDb();
-const shim = await readShim();
 let celtra = null;
 try { celtra = new Celtra({ rate: 1 }); } catch (e) { console.warn(`Sync disabled: ${e.message}`); }
 const SCHEDULE = 'Runs daily at 07:00 on this Mac (launchd), or on wake if the Mac was asleep.';
@@ -62,7 +61,7 @@ http.createServer(async (req, res) => {
     const onPageHost = /^127\.0\.0\.1(:|$)/.test(req.headers.host || '');
 
     // Saved replays, the replay shim, vendor files and screenshots.
-    if (u.pathname === SHIM_PATH) return send(res, 200, shim, 'text/javascript');
+    if (u.pathname === SHIM_PATH) return send(res, 200, await readShim(), 'text/javascript');
     const rm = u.pathname.match(/^\/c\/([0-9a-z]+)\/r\/(.+)$/);
     if (rm) return hasCapture(rm[1]) ? (await getReplay(rm[1])).handle(req, res, rm[2], u.search) : send(res, 404, 'No capture', 'text/plain');
     const vm = u.pathname.match(/^\/vendor\/(tabler|icons|inter|brand)\/(.+)$/);
