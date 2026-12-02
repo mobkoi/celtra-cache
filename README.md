@@ -113,6 +113,46 @@ The catalog now holds the three creatives tested here. All have every file saved
 
 The pre-fetch step now counts a file as loaded only when its original was downloaded. A resized image (`?transform=…`) or a video played through Celtra's 480p stream (`/videoStream/`) is not the original. Before this change, Grand Seiko's 2.9 MB hero video was saved only as the stream, and Nike's tiles only resized.
 
+### Daily discovery
+
+`daily.mjs` runs once a day at 07:00 through launchd (`launchd/com.mobkoi.celtra-catalog.daily.plist`, installed in `~/Library/LaunchAgents`). If the Mac is asleep at 07:00, it runs on wake. Each run:
+
+1. **Indexes every campaign.** One API request.
+2. **Syncs details.** It picks campaigns that are new or changed since discovery began, plus any left over from earlier runs, and syncs their details at 3 requests each.
+3. **Saves previews.** For creatives that are not archived and have no passing recording (or have changed since theirs), it records, fetches every file and checks the replay offline. That makes them **Synced**.
+
+It is gentle by default: API calls go one per second, at most 20 campaigns and 25 creatives per run, and creatives are recorded one at a time. Anything over the limits waits for the next run. Older campaigns are not part of the daily run; backfilling them is a separate decision.
+
+Each run is a row in the `runs` table and a line in `data/daily.log`. The app's Discovery page lists them.
+
+- `node daily.mjs --dry-run` lists what a run would do, and sends only the index request.
+- `launchctl kickstart gui/$(id -u)/com.mobkoi.celtra-catalog.daily` runs it now.
+- `launchctl bootout gui/$(id -u)/com.mobkoi.celtra-catalog.daily` removes it.
+
+First runs, 2026-12-02:
+
+- **Dry run:** found 2 new campaigns (Rolex Zendaya HK, Pisa 1940) and 53 creatives awaiting a preview.
+- **Small real run:** limited to 1 campaign and 2 creatives. It synced Rolex Zendaya HK and saved 2 LA Times creatives, both passing, in 5 API requests.
+- **Next dry run:** Pisa 1940, left over, was first in line.
+
+Fix found on the way: a recording used to re-import its creative from disk, which overwrote the API's row and blanked the campaign link and archived flag. Now API metadata always wins, and the import only fills creatives the API has not seen.
+
+### Interface
+
+The app uses [Tabler](https://tabler.io) (`@tabler/core` 1.7.5 and `@tabler/icons-webfont` 3.52.0). Both are served from `node_modules`, so the app works offline.
+
+- **Campaigns:**
+  - A filter sidebar with counts for sector, year created, folder type, details, previews and status.
+  - Search by name that updates the results and the counts as you type, without reloading.
+  - Sorting by modified, created, name or most synced creatives.
+  - A table with a progress bar of synced creatives per campaign.
+- **Creatives:** searches creatives across all campaigns by creative or campaign name, with filters for preview state, creative type, format, KPI, sector and status. It shows cards with the recording's screenshot, or "Awaiting preview". This is the page for finding past work for case studies.
+- **Campaign:** stat cards, details, creative type chips that link to the filtered creatives, the creatives list, and placements with IDs.
+- **Creative:** details and assets beside the phone preview, plus the offline check result.
+- **Discovery:** the daily runs, with how many campaigns and creatives each one synced, how many are waiting, and its errors.
+
+`card.mjs` remains for `serve.mjs`, the single-creative server.
+
 ### Catalog app
 
 `node app.mjs 4320` opens a catalog at `http://127.0.0.1:4320/`. It is the `celtra-catalog` entry in `.claude/launch.json`. Sync needs the Celtra API credentials in `.env`.

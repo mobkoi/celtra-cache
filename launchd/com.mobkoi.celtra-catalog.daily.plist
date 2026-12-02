@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Daily Celtra discovery (daily.mjs) at 07:00. If the Mac is asleep then, it runs on wake.
+     Install:   cp launchd/com.mobkoi.celtra-catalog.daily.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mobkoi.celtra-catalog.daily.plist
+     Run now:   launchctl kickstart gui/$(id -u)/com.mobkoi.celtra-catalog.daily
+     Remove:    launchctl bootout gui/$(id -u)/com.mobkoi.celtra-catalog.daily -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.mobkoi.celtra-catalog.daily</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/nathan/.nvm/versions/node/v22.11.0/bin/node</string>
+    <string>daily.mjs</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/nathan/Product/experiments/celtra-offline-replay</string>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/nathan/Product/experiments/celtra-offline-replay/data/launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/nathan/Product/experiments/celtra-offline-replay/data/launchd.log</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+</dict>
+</plist>

@@ -1,0 +1,478 @@
+// Pages of the catalog app, built on Tabler (served locally from node_modules,
+// so the app works offline). Nothing here loads anything from Celtra.
+import { existsSync } from 'node:fs';
+import { cardData } from './card-data.mjs';
+
+// ---------- helpers ----------
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+const mb = (n) => (n == null ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+const day = (s) => (s ? String(s).slice(0, 10) : '');
+const num = (n) => (n == null ? '' : Number(n).toLocaleString('en-GB'));
+const ago = (iso) => {
+  if (!iso) return '';
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+};
+const qs = (o) => { const p = new URLSearchParams(); for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) p.set(k, v); const s = p.toString(); return s ? `?${s}` : ''; };
+const shotPath = (id) => new URL(`./captures/${id}/record/02-ad-in-view.png`, import.meta.url).pathname;
+export const hasShot = (id) => existsSync(shotPath(id));
+export const shotFile = shotPath;
+const FOLDER_TYPES = { Campaign: 'Campaigns', Template: 'Templates', DemoFolder: 'Demo folders' };
+
+const thumb = (k, cls = '') => (k.preview_ok && hasShot(k.id)
+  ? `<img class="${cls}" loading="lazy" src="/shots/${esc(k.id)}.png" alt="">`
+  : `<div class="awaiting"><i class="ti ti-hourglass"></i><span>Awaiting preview</span></div>`);
+const previewBadge = (ok) => (ok
+  ? '<span class="badge bg-green-lt"><i class="ti ti-circle-check me-1"></i>Synced</span>'
+  : '<span class="badge bg-secondary-lt">Not synced</span> <span class="badge bg-yellow-lt">Awaiting preview</span>');
+
+// ---------- layout ----------
+export function layout({ title, active = '', q = '', body, extraHead = '' }) {
+  const nav = (href, key, icon, label) => `<li class="nav-item${active === key ? ' active' : ''}"><a class="nav-link" href="${href}"><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title>
+<script>document.documentElement.setAttribute('data-bs-theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
+<link rel="stylesheet" href="/vendor/icons/tabler-icons.min.css">
+<style>
+.awaiting{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--tblr-secondary);background:var(--tblr-bg-surface-secondary);width:100%;height:100%;font-size:.75rem}
+.awaiting .ti{font-size:1.4rem;opacity:.7}
+.thumb{object-fit:cover;object-position:50% 72%;width:100%;height:100%;display:block}
+.thumb-row{width:44px;height:56px;border-radius:6px;overflow:hidden;flex:none;border:1px solid var(--tblr-border-color)}
+.thumb-row img{width:100%;height:100%;object-fit:cover;object-position:50% 72%}
+.thumb-row .awaiting span{display:none}
+.facet a{display:flex;justify-content:space-between;gap:8px;padding:4px 8px;border-radius:6px;color:inherit;text-decoration:none;font-size:.875rem}
+.facet a:hover{background:var(--tblr-bg-surface-secondary)}
+.facet a.on{background:var(--tblr-primary-lt);color:var(--tblr-primary);font-weight:600}
+.facet .cnt{color:var(--tblr-secondary);font-variant-numeric:tabular-nums}
+.facet-scroll{max-height:260px;overflow:auto}
+.phone{width:340px;max-width:100%;margin:0 auto;background:#111;border-radius:44px;padding:13px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.screen{position:relative;border-radius:32px;overflow:hidden;background:#fff;aspect-ratio:375/760}
+.screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.screen .awaiting{position:absolute;inset:0;font-size:.875rem;padding:24px;text-align:center}
+.screen .awaiting b{color:var(--tblr-body-color);font-size:1rem}
+.sticky-preview{position:sticky;top:1rem}
+.table-assets{max-height:520px;overflow:auto}
+.table-assets thead th{position:sticky;top:0;background:var(--tblr-bg-surface);z-index:1}
+.asset-thumb{width:36px;min-width:36px;height:36px;object-fit:cover;border-radius:4px;border:1px solid var(--tblr-border-color)}
+.asset-ph{width:36px;min-width:36px;height:36px;border-radius:4px;border:1px solid var(--tblr-border-color);display:flex;align-items:center;justify-content:center;color:var(--tblr-secondary)}
+.card-link-cover{color:inherit;text-decoration:none}
+.card-link-cover:hover{color:inherit}
+.card-creative:hover{border-color:var(--tblr-primary)}
+.mono{font-family:var(--tblr-font-monospace);font-size:.8rem}
+.text-truncate-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#results.loading{opacity:.55;transition:opacity .1s}
+</style>${extraHead}
+</head><body>
+<div class="page">
+  <header class="navbar navbar-expand-md d-print-none">
+    <div class="container-xl">
+      <a href="/" class="navbar-brand navbar-brand-autodark pe-3"><i class="ti ti-archive me-2"></i>Celtra archive</a>
+      <ul class="navbar-nav">${nav('/', 'campaigns', 'building-store', 'Campaigns')}${nav('/creatives', 'creatives', 'layout-grid', 'Creatives')}${nav('/discovery', 'discovery', 'refresh', 'Discovery')}</ul>
+      <form class="ms-auto d-none d-md-flex" action="/creatives" method="get" role="search" style="min-width:320px">
+        <div class="input-icon w-100"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
+          <input type="search" name="q" value="${esc(active === 'creatives' ? q : '')}" class="form-control" placeholder="Search all creatives…" aria-label="Search all creatives"></div>
+      </form>
+    </div>
+  </header>
+  <div class="page-wrapper">${body}
+    <footer class="footer footer-transparent d-print-none"><div class="container-xl text-secondary small">Offline archive of Celtra work. Previews play from saved recordings; nothing is loaded from Celtra.</div></footer>
+  </div>
+</div>
+<script src="/vendor/tabler/js/tabler.min.js"></script>
+${SCRIPTS}
+</body></html>`;
+}
+
+// Live search (debounced, swaps #results) and the Sync details buttons.
+const SCRIPTS = `<script>
+(() => {
+  const form = document.querySelector('form[data-live]');
+  if (form) {
+    let t, ctrl;
+    const go = async () => {
+      const url = location.pathname + '?' + new URLSearchParams(new FormData(form)).toString();
+      ctrl?.abort(); ctrl = new AbortController();
+      const box = document.getElementById('results'); box.classList.add('loading');
+      try {
+        const html = await (await fetch(url + (url.includes('?') ? '&' : '?') + 'partial=1', { signal: ctrl.signal })).text();
+        const tpl = document.createElement('template'); tpl.innerHTML = html;
+        for (const id of ['results', 'facets']) { const fresh = tpl.content.getElementById(id); const cur = document.getElementById(id); if (fresh && cur) cur.replaceWith(fresh); }
+        history.replaceState(null, '', url);
+      } catch {}
+    };
+    form.addEventListener('input', (e) => { if (e.target.type === 'search') { clearTimeout(t); t = setTimeout(go, 250); } });
+    form.addEventListener('change', (e) => { if (e.target.type !== 'search') go(); });
+    form.addEventListener('submit', (e) => { e.preventDefault(); go(); });
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-sync]'); if (!b) return;
+    e.preventDefault();
+    const id = b.dataset.sync;
+    b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Queued';
+    const r = await fetch('/api/campaigns/' + id + '/sync', { method: 'POST' });
+    if (!r.ok) { b.textContent = 'Sync unavailable'; return; }
+    const steps = { campaign: 'Campaign', creatives: 'Creatives', placements: 'Placements' };
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 800));
+      const j = await (await fetch('/api/sync/' + id)).json();
+      if (j.state === 'running') b.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>' + (steps[j.step] || 'Syncing');
+      if (j.state === 'done') { b.textContent = 'Done'; setTimeout(() => location.reload(), 400); return; }
+      if (j.state === 'error') { b.textContent = 'Failed'; b.title = j.error; b.disabled = false; return; }
+    }
+  });
+})();
+</script>`;
+
+const pageHeader = ({ pretitle, title, actions = '', sub = '' }) => `
+<div class="page-header d-print-none"><div class="container-xl"><div class="row g-2 align-items-center">
+  <div class="col">${pretitle ? `<div class="page-pretitle">${pretitle}</div>` : ''}<h2 class="page-title">${title}</h2>${sub ? `<div class="text-secondary mt-1">${sub}</div>` : ''}</div>
+  ${actions ? `<div class="col-auto ms-auto d-print-none">${actions}</div>` : ''}
+</div></div></div>`;
+
+// A facet: links that set one filter, with a count each. Clicking the active one clears it.
+function facet(title, key, items, cur, base, { scroll = false } = {}) {
+  if (!items.length) return '';
+  return `<div class="mb-3"><div class="subheader mb-2">${title}</div><div class="facet${scroll ? ' facet-scroll' : ''}">
+    ${items.map((i) => `<a class="${String(i.v) === String(cur) ? 'on' : ''}" href="${esc(qs({ ...base, [key]: String(i.v) === String(cur) ? '' : i.v, page: '' }))}"><span class="text-truncate">${esc(i.label ?? (i.v === '(none)' ? 'Not set' : i.v))}</span><span class="cnt">${num(i.n)}</span></a>`).join('')}
+  </div></div>`;
+}
+
+const pager = (page, per, total, base) => {
+  const pages = Math.max(1, Math.ceil(total / per));
+  if (pages <= 1) return '';
+  const link = (p, label, dis) => `<li class="page-item${dis ? ' disabled' : ''}${p === page && !label ? ' active' : ''}"><a class="page-link" href="${esc(qs({ ...base, page: p }))}">${label || p}</a></li>`;
+  const nums = [...new Set([1, page - 1, page, page + 1, pages])].filter((p) => p >= 1 && p <= pages).sort((a, b) => a - b);
+  return `<ul class="pagination m-0 ms-auto">${link(page - 1, '<i class="ti ti-chevron-left"></i>', page <= 1)}${nums.map((p) => link(p)).join('')}${link(page + 1, '<i class="ti ti-chevron-right"></i>', page >= pages)}</ul>`;
+};
+
+// ---------- campaigns ----------
+const CAMPAIGN_SORTS = { modified: 'c.modified_at DESC', created: 'c.created_at DESC', name: 'c.name COLLATE NOCASE ASC', previews: 'synced_n DESC, c.modified_at DESC' };
+
+export function campaignsView(db, u, { canSync, lastRun }) {
+  const f = {
+    q: (u.searchParams.get('q') || '').trim(), sector: u.searchParams.get('sector') || '', year: u.searchParams.get('year') || '',
+    type: u.searchParams.get('type') || 'Campaign', details: u.searchParams.get('details') || '', previews: u.searchParams.get('previews') || '',
+    archived: u.searchParams.get('archived') || '', sort: CAMPAIGN_SORTS[u.searchParams.get('sort')] ? u.searchParams.get('sort') : 'modified',
+  };
+  const page = Math.max(1, Number(u.searchParams.get('page') || 1));
+  const per = 25;
+
+  const SYNCED_N = `(SELECT COUNT(*) FROM creatives k JOIN (SELECT creative_id, MAX(id) mid FROM captures GROUP BY creative_id) l ON l.creative_id = k.id JOIN captures x ON x.id = l.mid AND x.status = 'replay_ok' WHERE k.campaign_id = c.id)`;
+  const conds = (skip) => {
+    const w = [], p = {};
+    if (f.q && skip !== 'q') { w.push('c.name LIKE @q'); p.q = `%${f.q}%`; }
+    if (f.sector && skip !== 'sector') { w.push(f.sector === '(none)' ? 'c.sector IS NULL' : 'c.sector = @sector'); if (f.sector !== '(none)') p.sector = f.sector; }
+    if (f.year && skip !== 'year') { w.push("substr(c.created_at, 1, 4) = @year"); p.year = f.year; }
+    if (f.type !== 'all' && skip !== 'type') { w.push('c.folder_clazz = @type'); p.type = f.type; }
+    if (f.details && skip !== 'details') w.push(f.details === 'yes' ? 'c.synced_at IS NOT NULL' : 'c.synced_at IS NULL');
+    if (f.previews && skip !== 'previews') w.push(f.previews === 'yes' ? `${SYNCED_N} > 0` : `${SYNCED_N} = 0`);
+    if (skip !== 'archived') w.push(f.archived === 'yes' ? 'c.is_archived = 1' : f.archived === 'all' ? '1=1' : 'c.is_archived = 0');
+    return { where: w.length ? `WHERE ${w.join(' AND ')}` : '', p };
+  };
+  const count = (sql, skip) => { const { where, p } = conds(skip); return db.prepare(sql.replace('{W}', where)).all(p); };
+
+  const { where, p } = conds();
+  const total = db.prepare(`SELECT COUNT(*) n FROM campaigns c ${where}`).get(p).n;
+  const rows = db.prepare(`SELECT c.*, (SELECT COUNT(*) FROM creatives k WHERE k.campaign_id = c.id) creatives_n, ${SYNCED_N} synced_n,
+      (SELECT COUNT(*) FROM placements pl WHERE pl.campaign_id = c.id) placements_n
+    FROM campaigns c ${where} ORDER BY ${CAMPAIGN_SORTS[f.sort]} LIMIT ${per} OFFSET ${(page - 1) * per}`).all(p);
+
+  const base = { ...f, type: f.type === 'Campaign' ? '' : f.type, sort: f.sort === 'modified' ? '' : f.sort };
+  const sectors = count(`SELECT COALESCE(sector, '(none)') v, COUNT(*) n FROM campaigns c {W} GROUP BY 1 ORDER BY n DESC`, 'sector');
+  const years = count(`SELECT substr(created_at, 1, 4) v, COUNT(*) n FROM campaigns c {W} GROUP BY 1 HAVING v IS NOT NULL ORDER BY v DESC`, 'year');
+  const typeRows = count(`SELECT folder_clazz v, COUNT(*) n FROM campaigns c {W} GROUP BY 1 ORDER BY n DESC`, 'type');
+  const types = [...typeRows.map((x) => ({ ...x, label: FOLDER_TYPES[x.v] || x.v })), { v: 'all', n: typeRows.reduce((a, x) => a + x.n, 0), label: 'All folders' }];
+  const details = count(`SELECT CASE WHEN synced_at IS NULL THEN 'no' ELSE 'yes' END v, COUNT(*) n FROM campaigns c {W} GROUP BY 1`, 'details').map((x) => ({ ...x, label: x.v === 'yes' ? 'Details synced' : 'No details yet' }));
+  const previews = count(`SELECT CASE WHEN ${SYNCED_N} > 0 THEN 'yes' ELSE 'no' END v, COUNT(*) n FROM campaigns c {W} GROUP BY 1`, 'previews').map((x) => ({ ...x, label: x.v === 'yes' ? 'Has synced creatives' : 'No synced creatives' }));
+  const archived = count(`SELECT CASE WHEN is_archived = 1 THEN 'yes' ELSE 'no' END v, COUNT(*) n FROM campaigns c {W} GROUP BY 1`, 'archived').map((x) => ({ v: x.v === 'yes' ? 'yes' : '', n: x.n, label: x.v === 'yes' ? 'Archived' : 'Live' }));
+
+  const results = `<div id="results">
+    <div class="card">
+      <div class="card-header"><div><h3 class="card-title">${num(total)} ${total === 1 ? 'campaign' : 'campaigns'}</h3>
+        <div class="card-subtitle">${f.q ? `matching “${esc(f.q)}”` : 'Most recently modified first'}</div></div>
+        ${pager(page, per, total, base)}</div>
+      <div class="table-responsive"><table class="table table-vcenter card-table">
+        <thead><tr><th>Campaign</th><th class="d-none d-xl-table-cell">Sector</th><th class="d-none d-lg-table-cell">Modified</th><th class="text-end">Creatives</th><th>Previews</th><th>Details</th><th class="w-1"></th></tr></thead>
+        <tbody>${rows.map((c) => {
+          const pct = c.creatives_n ? Math.round((100 * c.synced_n) / c.creatives_n) : 0;
+          return `<tr>
+          <td><a href="/campaigns/${esc(c.id)}" class="fw-medium">${esc(c.name)}</a>
+            <div class="small text-secondary"><span class="mono">${esc(c.id)}</span>${c.folder_clazz && c.folder_clazz !== 'Campaign' ? ` · ${esc(FOLDER_TYPES[c.folder_clazz] || c.folder_clazz)}` : ''}${c.is_archived ? ' · Archived' : ''}<span class="d-lg-none"> · ${day(c.modified_at)}</span></div>
+            ${c.sector ? `<span class="badge bg-azure-lt mt-1 d-xl-none">${esc(c.sector)}</span>` : ''}</td>
+          <td class="d-none d-xl-table-cell">${c.sector ? `<span class="badge bg-azure-lt">${esc(c.sector)}</span>` : '<span class="text-secondary">—</span>'}</td>
+          <td class="text-secondary text-nowrap d-none d-lg-table-cell">${day(c.modified_at)}</td>
+          <td class="text-end">${c.synced_at || c.creatives_n ? num(c.creatives_n) : '<span class="text-secondary">—</span>'}</td>
+          <td style="min-width:140px">${c.creatives_n ? `<div class="d-flex align-items-center gap-2"><div class="progress progress-sm flex-fill"><div class="progress-bar bg-green" style="width:${pct}%"></div></div><span class="small text-secondary text-nowrap">${c.synced_n}/${c.creatives_n}</span></div>` : '<span class="text-secondary small">—</span>'}</td>
+          <td>${c.synced_at ? `<span class="badge bg-green-lt" title="${esc(c.synced_at)}">${esc(ago(c.synced_at))}</span>` : '<span class="badge bg-secondary-lt">Not yet</span>'}</td>
+          <td>${canSync ? `<button class="btn btn-sm" data-sync="${esc(c.id)}"><i class="ti ti-refresh me-1"></i>${c.synced_at ? 'Refresh' : 'Sync details'}</button>` : ''}</td>
+        </tr>`;
+        }).join('') || `<tr><td colspan="7"><div class="empty"><div class="empty-icon"><i class="ti ti-search"></i></div><p class="empty-title">No campaigns match</p><p class="empty-subtitle text-secondary">Try fewer filters or a shorter name.</p></div></td></tr>`}</tbody>
+      </table></div>
+      <div class="card-footer d-flex align-items-center"><span class="text-secondary small">Page ${page} of ${Math.max(1, Math.ceil(total / per))}</span>${pager(page, per, total, base)}</div>
+    </div></div>`;
+  const facets = `<div id="facets">
+          ${facet('Sector', 'sector', sectors, f.sector, base, { scroll: true })}
+          ${facet('Year created', 'year', years, f.year, base, { scroll: true })}
+          ${facet('Folder type', 'type', types, f.type, base)}
+          ${facet('Details', 'details', details, f.details, base)}
+          ${facet('Previews', 'previews', previews, f.previews, base)}
+          ${facet('Status', 'archived', archived, f.archived, base)}
+          ${Object.values({ ...base, sort: '' }).some(Boolean) ? '<a href="/" class="btn btn-link px-0">Clear filters</a>' : ''}
+        </div>`;
+  if (u.searchParams.get('partial')) return results + facets;
+
+  const stats = db.prepare(`SELECT (SELECT COUNT(*) FROM campaigns WHERE folder_clazz='Campaign') campaigns,
+      (SELECT COUNT(*) FROM campaigns WHERE synced_at IS NOT NULL) details, (SELECT COUNT(*) FROM creatives) creatives,
+      (SELECT COUNT(DISTINCT creative_id) FROM captures WHERE status='replay_ok') previews, (SELECT COUNT(*) FROM placements) placements`).get();
+  const stat = (n, label, icon, color) => `<div class="col-6 col-md"><div class="card card-sm"><div class="card-body"><div class="row align-items-center">
+    <div class="col-auto"><span class="bg-${color} text-white avatar"><i class="ti ti-${icon}"></i></span></div>
+    <div class="col"><div class="font-weight-medium">${num(n)}</div><div class="text-secondary small">${label}</div></div></div></div></div></div>`;
+
+  const body = `${pageHeader({ pretitle: 'Archive', title: 'Campaigns', sub: lastRun ? `Daily discovery last ran ${esc(ago(lastRun.started_at))}: ${lastRun.summary}. <a href="/discovery">Details</a>` : 'Daily discovery has not run yet.' })}
+  <div class="page-body"><div class="container-xl">
+    <div class="row row-deck row-cards mb-3">
+      ${stat(stats.campaigns, 'campaigns in Celtra', 'building-store', 'primary')}${stat(stats.details, 'with details', 'list-details', 'azure')}
+      ${stat(stats.creatives, 'creatives listed', 'layout-grid', 'indigo')}${stat(stats.previews, 'creatives synced', 'circle-check', 'green')}${stat(stats.placements, 'placements', 'map-pin', 'orange')}
+    </div>
+    <div class="row g-4">
+      <div class="col-md-4 col-lg-3">
+        <form data-live method="get" action="/" class="sticky-top" style="top:1rem">
+          <div class="mb-3"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
+            <input type="search" name="q" value="${esc(f.q)}" class="form-control" placeholder="Campaign name" aria-label="Campaign name" autofocus></div></div>
+          <div class="mb-3"><div class="subheader mb-2">Sort</div><select name="sort" class="form-select">
+            ${[['modified', 'Recently modified'], ['created', 'Recently created'], ['name', 'Name A–Z'], ['previews', 'Most synced creatives']].map(([v, l]) => `<option value="${v}"${f.sort === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+          ${['sector', 'year', 'details', 'previews', 'archived'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
+          <input type="hidden" name="type" value="${esc(base.type || '')}">
+          ${facets}
+        </form>
+      </div>
+      <div class="col-md-8 col-lg-9">${results}</div>
+    </div>
+  </div></div>`;
+  return layout({ title: f.q ? `${f.q} · Campaigns` : 'Campaigns · Celtra archive', active: 'campaigns', body });
+}
+
+// ---------- creatives search ----------
+export function creativesView(db, u) {
+  const f = {
+    q: (u.searchParams.get('q') || '').trim(), type: u.searchParams.get('type') || '', format: u.searchParams.get('format') || '',
+    kpi: u.searchParams.get('kpi') || '', sector: u.searchParams.get('sector') || '', state: u.searchParams.get('state') || '',
+    archived: u.searchParams.get('archived') || '',
+  };
+  const page = Math.max(1, Number(u.searchParams.get('page') || 1));
+  const per = 24;
+  const OK = `EXISTS (SELECT 1 FROM captures x WHERE x.creative_id = k.id AND x.id = (SELECT MAX(id) FROM captures WHERE creative_id = k.id) AND x.status = 'replay_ok')`;
+  const conds = (skip) => {
+    const w = [], p = {};
+    if (f.q && skip !== 'q') { w.push('(k.name LIKE @q OR c.name LIKE @q)'); p.q = `%${f.q}%`; }
+    for (const [key, col] of [['type', 'k.creative_type'], ['format', 'k.format'], ['kpi', 'k.kpi'], ['sector', 'c.sector']]) {
+      if (f[key] && skip !== key) { if (f[key] === '(none)') w.push(`${col} IS NULL`); else { w.push(`${col} = @${key}`); p[key] = f[key]; } }
+    }
+    if (f.state && skip !== 'state') w.push(f.state === 'synced' ? OK : `NOT ${OK}`);
+    if (skip !== 'archived') w.push(f.archived === 'yes' ? 'k.is_archived = 1' : f.archived === 'all' ? '1=1' : 'COALESCE(k.is_archived, 0) = 0');
+    return { where: w.length ? `WHERE ${w.join(' AND ')}` : '', p };
+  };
+  const FROM = 'FROM creatives k LEFT JOIN campaigns c ON c.id = k.campaign_id';
+  const count = (expr, skip) => { const { where, p } = conds(skip); return db.prepare(`SELECT COALESCE(${expr}, '(none)') v, COUNT(*) n ${FROM} ${where} GROUP BY 1 ORDER BY n DESC`).all(p); };
+  const { where, p } = conds();
+  const total = db.prepare(`SELECT COUNT(*) n ${FROM} ${where}`).get(p).n;
+  const rows = db.prepare(`SELECT k.*, c.name campaign_name, c.sector, ${OK} preview_ok,
+      (SELECT COUNT(*) FROM files fl WHERE fl.creative_id = k.id) file_n ${FROM} ${where}
+    ORDER BY preview_ok DESC, k.modified_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`).all(p);
+  const base = { ...f };
+
+  const results = `<div id="results">
+    <div class="d-flex align-items-center mb-3"><div><h3 class="m-0">${num(total)} ${total === 1 ? 'creative' : 'creatives'}</h3>
+      <div class="text-secondary small">${f.q ? `matching “${esc(f.q)}” in creative or campaign name · ` : ''}synced first, then most recently modified</div></div>
+      ${pager(page, per, total, base)}</div>
+    <div class="row row-cards">${rows.map((k) => `
+      <div class="col-sm-6 col-xl-4 col-xxl-3"><a class="card card-creative card-link-cover h-100" href="/creatives/${esc(k.id)}">
+        <div class="card-img-top overflow-hidden" style="aspect-ratio:9/10">${thumb(k, 'thumb')}</div>
+        <div class="card-body p-3 d-flex flex-column gap-1">
+          <div class="fw-medium text-truncate-2" title="${esc(k.name)}">${esc(k.name)}</div>
+          <div class="small text-secondary text-truncate" title="${esc(k.campaign_name)}">${esc(k.campaign_name || '')}</div>
+          <div class="d-flex flex-wrap gap-1 mt-1">${k.creative_type ? `<span class="badge bg-indigo-lt">${esc(k.creative_type)}</span>` : '<span class="badge bg-yellow-lt">Untagged</span>'}${k.format ? `<span class="badge bg-secondary-lt">${esc(k.format)}</span>` : ''}${k.kpi ? `<span class="badge bg-teal-lt">${esc(k.kpi)}</span>` : ''}${k.is_archived ? '<span class="badge bg-secondary-lt">Archived</span>' : ''}</div>
+          <div class="mt-auto pt-2">${previewBadge(k.preview_ok)}</div>
+        </div></a></div>`).join('') || `<div class="col-12"><div class="empty"><div class="empty-icon"><i class="ti ti-search"></i></div><p class="empty-title">No creatives match</p><p class="empty-subtitle text-secondary">Creatives appear here once their campaign's details are synced.</p></div></div>`}
+    </div>
+    <div class="d-flex mt-3">${pager(page, per, total, base)}</div>
+  </div>`;
+  const states = count(`CASE WHEN ${OK} THEN 'synced' ELSE 'awaiting' END`, 'state').map((x) => ({ ...x, label: x.v === 'synced' ? 'Synced' : 'Awaiting preview' }));
+  const archived = count(`CASE WHEN COALESCE(k.is_archived, 0) = 1 THEN 'yes' ELSE 'no' END`, 'archived').map((x) => ({ v: x.v === 'yes' ? 'yes' : '', n: x.n, label: x.v === 'yes' ? 'Archived' : 'Live' }));
+  const facets = `<div id="facets">
+      ${facet('Preview', 'state', states, f.state, base)}
+      ${facet('Creative type', 'type', count('k.creative_type', 'type'), f.type, base, { scroll: true })}
+      ${facet('Format', 'format', count('k.format', 'format'), f.format, base)}
+      ${facet('KPI', 'kpi', count('k.kpi', 'kpi'), f.kpi, base)}
+      ${facet('Sector', 'sector', count('c.sector', 'sector'), f.sector, base, { scroll: true })}
+      ${facet('Status', 'archived', archived, f.archived, base)}
+      ${Object.values(f).some(Boolean) ? '<a href="/creatives" class="btn btn-link px-0">Clear filters</a>' : ''}
+    </div>`;
+  if (u.searchParams.get('partial')) return results + facets;
+  const body = `${pageHeader({ pretitle: 'Archive', title: 'Creatives', sub: 'Every creative from campaigns with details synced. Find past work by type, format, KPI or sector.' })}
+  <div class="page-body"><div class="container-xl"><div class="row g-4">
+    <div class="col-md-4 col-lg-3"><form data-live method="get" action="/creatives" class="sticky-top" style="top:1rem">
+      <div class="mb-3"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
+        <input type="search" name="q" value="${esc(f.q)}" class="form-control" placeholder="Creative or campaign name" aria-label="Creative or campaign name" autofocus></div></div>
+      ${['type', 'format', 'kpi', 'sector', 'state', 'archived'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
+      ${facets}
+    </form></div>
+    <div class="col-md-8 col-lg-9">${results}</div>
+  </div></div></div>`;
+  return layout({ title: f.q ? `${f.q} · Creatives` : 'Creatives · Celtra archive', active: 'creatives', q: f.q, body });
+}
+
+// ---------- campaign ----------
+export function campaignView(db, id, { canSync }) {
+  const c = db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id);
+  if (!c) return null;
+  const creatives = db.prepare(`SELECT k.*, (SELECT COUNT(*) FROM files f WHERE f.creative_id = k.id) file_n,
+      (SELECT SUM(f.size) FROM files f WHERE f.creative_id = k.id) file_bytes,
+      EXISTS (SELECT 1 FROM captures x WHERE x.creative_id = k.id AND x.id = (SELECT MAX(id) FROM captures WHERE creative_id = k.id) AND x.status = 'replay_ok') preview_ok
+    FROM creatives k WHERE campaign_id = ? ORDER BY is_archived, preview_ok DESC, modified_at DESC`).all(id);
+  const placements = db.prepare('SELECT * FROM placements WHERE campaign_id = ? ORDER BY is_archived, name').all(id);
+  const names = new Map(creatives.map((k) => [k.id, k.name]));
+  const files = db.prepare(`SELECT COUNT(*) n, COUNT(DISTINCT f.blob_hash) u, SUM(f.size) b FROM files f JOIN creatives k ON k.id = f.creative_id WHERE k.campaign_id = ?`).get(id);
+  const types = db.prepare(`SELECT COALESCE(creative_type, 'Untagged') t, COUNT(*) n FROM creatives WHERE campaign_id = ? GROUP BY 1 ORDER BY n DESC`).all(id);
+  const goals = parse(c.goals);
+  const synced = creatives.filter((k) => k.preview_ok).length;
+
+  const facts = [
+    ['Sector', c.sector], ['Holding company', c.holding_company], ['Secondary brand', c.secondary_brand],
+    ['Countries', (parse(c.countries) || []).join(', ')], ['Creative formats', (parse(c.creative_formats) || []).join(', ')],
+    ['Goals', Array.isArray(goals) ? goals.map((g) => String(g).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (x) => x.toUpperCase())).join(', ') : ''],
+    ['Created', c.created_at], ['Modified', c.modified_at], ['Brand ID', c.brand_id], ['Celtra campaign ID', c.id],
+  ].filter(([, v]) => v);
+
+  const stat = (n, label) => `<div class="col-6 col-md"><div class="card card-sm"><div class="card-body"><div class="h3 m-0">${n}</div><div class="text-secondary small">${label}</div></div></div></div>`;
+  const body = `${pageHeader({
+    pretitle: `<a href="/">Campaigns</a>`, title: esc(c.name),
+    sub: c.synced_at ? `Details updated ${esc(ago(c.synced_at))}` : 'No details yet. Only the name and dates are known.',
+    actions: canSync ? `<button class="btn ${c.synced_at ? '' : 'btn-primary'}" data-sync="${esc(id)}"><i class="ti ti-refresh me-1"></i>${c.synced_at ? 'Refresh details' : 'Sync details'}</button>` : '',
+  })}
+  <div class="page-body"><div class="container-xl">
+    ${c.synced_at ? `<div class="row row-cards mb-3">${stat(creatives.length, `creatives (${creatives.filter((k) => k.is_archived).length} archived)`)}${stat(`${synced}/${creatives.length}`, 'synced')}${stat(placements.length, 'placements')}${stat(num(files.u), `distinct files (${num(files.n)} uses)`)}${stat(mb(files.b), 'files, counting reuse')}</div>` : ''}
+    <div class="row row-cards">
+      <div class="col-lg-4"><div class="card"><div class="card-header"><h3 class="card-title">Details</h3></div><div class="card-body">
+        <div class="datagrid">${facts.map(([k, v]) => `<div class="datagrid-item"><div class="datagrid-title">${esc(k)}</div><div class="datagrid-content${/ID$/.test(k) ? ' mono' : ''}">${esc(v)}</div></div>`).join('')}</div>
+        ${types.length ? `<div class="subheader mt-4 mb-2">Creative types</div><div class="d-flex flex-wrap gap-1">${types.map((x) => `<a class="badge bg-indigo-lt" href="/creatives${esc(qs({ q: c.name, type: x.t === 'Untagged' ? '(none)' : x.t }))}">${esc(x.t)} · ${x.n}</a>`).join('')}</div>` : ''}
+      </div></div></div>
+      <div class="col-lg-8">
+        ${creatives.length ? `<div class="card mb-3"><div class="card-header"><h3 class="card-title">Creatives</h3></div><div class="list-group list-group-flush">${creatives.map((k) => `
+          <a href="/creatives/${esc(k.id)}" class="list-group-item list-group-item-action"><div class="d-flex gap-3 align-items-center">
+            <div class="thumb-row">${thumb(k)}</div>
+            <div class="flex-fill min-w-0"><div class="fw-medium text-truncate">${esc(k.name)}</div>
+              <div class="small text-secondary">${esc([k.format, [k.creative_type, k.secondary_creative_type].filter(Boolean).join(' · '), k.kpi && `KPI ${k.kpi}`, k.size, `${k.file_n} files`, mb(k.file_bytes)].filter(Boolean).join(' · '))}</div></div>
+            <div class="text-end text-nowrap">${previewBadge(k.preview_ok)}${k.is_archived ? ' <span class="badge bg-secondary-lt">Archived</span>' : ''}</div>
+          </div></a>`).join('')}</div></div>` : `<div class="card mb-3"><div class="empty"><div class="empty-icon"><i class="ti ti-layout-grid"></i></div><p class="empty-title">No creatives listed yet</p><p class="empty-subtitle text-secondary">Sync this campaign's details to list its creatives, files and placements.</p></div></div>`}
+        ${placements.length ? `<div class="card"><div class="card-header"><h3 class="card-title">Placements</h3></div><div class="table-responsive"><table class="table table-vcenter card-table">
+          <thead><tr><th>Placement ID</th><th>Placement</th><th>Creative</th><th>Selection</th></tr></thead>
+          <tbody>${placements.map((pl) => {
+            const ids = pl.creative_id ? [pl.creative_id] : parse(pl.creative_ids) || [];
+            return `<tr><td class="mono">${esc(pl.id)}</td><td>${esc(pl.name)}${pl.is_archived ? ' <span class="badge bg-secondary-lt">Archived</span>' : ''}</td>
+              <td>${ids.map((cid) => (names.has(cid) ? `<a href="/creatives/${esc(cid)}">${esc(names.get(cid))}</a>` : `<span class="mono text-secondary">${esc(cid)}</span>`)).join('<br>') || '<span class="text-secondary">None</span>'}</td>
+              <td class="text-secondary">${esc(pl.selection || '')}</td></tr>`;
+          }).join('')}</tbody></table></div></div>` : ''}
+      </div>
+    </div>
+  </div></div>`;
+  return layout({ title: c.name, active: 'campaigns', body });
+}
+
+// ---------- creative ----------
+export function creativeView(db, id, replay) {
+  const { meta: m, capture } = cardData(db, id);
+  if (!m) return null;
+  const ca = m.creativeAttributes || {};
+  const camp = m.campaign || {};
+  const assets = replay ? replay.assets : [];
+  const byName = new Map(assets.map((a) => [a.name, a]));
+  const files = m.files || [];
+  const saved = files.filter((f) => byName.has(f.name)).length;
+  const ok = capture?.status === 'replay_ok';
+  const list = (s) => { try { return JSON.parse(s) || []; } catch { return []; } };
+
+  const facts = [
+    ['Campaign', camp.id ? `<a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : esc(camp.name)],
+    ['Sector', esc(camp.attributes?.Sector)], ['Format', esc(m.format)], ['Creative format', esc(ca['Creative Format'])],
+    ['Creative type', esc([ca['Creative Type'], ca['Secondary Creative Type']].filter(Boolean).join(' · '))], ['KPI', esc(ca.KPIs)],
+    ['Product', esc(m.product)], ['Delivery', esc([...(m.sdks || []), ...(m.platforms || [])].join(' · '))],
+    ['Device', esc([m.device, m.size].filter(Boolean).join(' · '))], ['Template', esc(m.templateName)],
+    ['Created', esc(m.created)], ['Modified', esc(m.modified)], ['Trafficking', esc(m.traffickingStatus)],
+    ['Celtra creative ID', `<span class="mono">${esc(m.id || id)}</span>`],
+  ].filter(([, v]) => v);
+  const check = capture?.replayed_at
+    ? `${ok ? '<span class="badge bg-green-lt">Passed</span>' : '<span class="badge bg-red-lt">Failed</span>'} <span class="text-secondary small">${esc(day(capture.replayed_at))} · ${capture.replay_served} requests served, ${list(capture.replay_missing).length} missing${list(capture.replay_page_errors).length ? ` · ${list(capture.replay_page_errors).length} page errors` : ''}</span>`
+    : '';
+
+  const rows = files.map((f) => {
+    const a = byName.get(f.name);
+    const img = a && /image/.test(a.mime) ? `<img class="asset-thumb" loading="lazy" src="${esc(a.url)}" alt="">` : `<span class="asset-ph"><i class="ti ti-${f.type === 'video' ? 'player-play' : f.type === 'image' ? 'photo' : 'file'}"></i></span>`;
+    return `<tr><td style="width:52px">${a ? `<a href="${esc(a.url)}" target="_blank">${img}</a>` : img}</td>
+      <td class="text-break">${a ? `<a href="${esc(a.url)}" target="_blank">${esc(f.name)}</a>` : esc(f.name)}</td>
+      <td class="text-secondary">${esc(f.type || '')}</td><td class="text-secondary text-nowrap">${f.width ? `${f.width}×${f.height}` : ''}</td>
+      <td class="text-secondary text-nowrap">${f.duration ? `${Number(f.duration).toFixed(1)} s` : ''}</td><td class="text-end text-nowrap">${mb(f.size)}</td>
+      <td>${a ? '<span class="badge bg-green-lt">Saved</span>' : '<span class="badge bg-secondary-lt">Not synced</span>'}</td></tr>`;
+  }).join('');
+
+  const body = `${pageHeader({
+    pretitle: `<a href="/">Campaigns</a>${camp.id ? ` / <a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : ''}`,
+    title: esc(m.name), sub: `${previewBadge(ok)}${m.isArchived ? ' <span class="badge bg-secondary-lt">Archived</span>' : ''}`,
+  })}
+  <div class="page-body"><div class="container-xl"><div class="row row-cards">
+    <div class="col-md-7">
+      <div class="card mb-3"><div class="card-header"><h3 class="card-title">Details</h3></div><div class="card-body">
+        <div class="datagrid">${facts.map(([k, v]) => `<div class="datagrid-item"><div class="datagrid-title">${esc(k)}</div><div class="datagrid-content">${v}</div></div>`).join('')}</div>
+        ${(m.destinations || []).length ? `<div class="subheader mt-4 mb-1">Click-through</div>${m.destinations.map((d) => `<div class="small text-break">${esc(d)}</div>`).join('')}` : ''}
+      </div></div>
+      <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}</div></div></div>
+        <div class="table-assets"><table class="table table-vcenter card-table table-sm">
+          <thead><tr><th></th><th>File</th><th>Type</th><th>Size</th><th>Length</th><th class="text-end">File size</th><th>Copy</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="7" class="text-secondary">No files listed.</td></tr>'}</tbody></table></div></div>
+    </div>
+    <div class="col-md-5"><div class="card sticky-preview"><div class="card-header"><h3 class="card-title">Preview</h3>
+        ${replay ? `<div class="card-actions"><button class="btn btn-sm" onclick="document.getElementById('pv').src=document.getElementById('pv').src"><i class="ti ti-refresh me-1"></i>Reload</button></div>` : ''}</div>
+      <div class="card-body">
+        <div class="phone"><div class="screen">${replay ? `<iframe id="pv" src="${esc(replay.previewUrl)}" title="Creative preview" allow="autoplay"></iframe>` : '<div class="awaiting"><i class="ti ti-hourglass"></i><b>Awaiting preview</b><span>Not synced yet. The daily discovery saves a preview, then it plays here.</span></div>'}</div></div>
+        ${replay ? `<div class="text-secondary small text-center mt-2">Scroll inside the phone to reveal the ad. Clicks show a message instead of leaving.</div>` : ''}
+        ${check ? `<div class="mt-3 pt-3 border-top"><div class="subheader mb-1">Offline check</div>${check}</div>` : ''}
+        ${replay ? `<div class="mt-2 small text-secondary">Recorded ${esc(replay.recording.recorded)} · ${replay.recording.requests} requests · ${mb(replay.recording.bytes)}</div>` : ''}
+      </div></div></div>
+  </div></div></div>`;
+  return layout({ title: m.name, active: 'creatives', body });
+}
+
+// ---------- discovery ----------
+export function discoveryView(db, { schedule }) {
+  const runs = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 60').all();
+  const list = (s) => { try { return JSON.parse(s) || []; } catch { return []; } };
+  const body = `${pageHeader({ pretitle: 'Archive', title: 'Discovery', sub: `${esc(schedule)} Finds campaigns that are new or changed, syncs their details, then saves a preview of each creative. Anything over the per-run limits waits for the next run.` })}
+  <div class="page-body"><div class="container-xl"><div class="card"><div class="table-responsive"><table class="table table-vcenter card-table">
+    <thead><tr><th>Run</th><th>Started</th><th>Window from</th><th class="text-end">Campaigns</th><th class="text-end">Creatives</th><th class="text-end">API requests</th><th>Status</th></tr></thead>
+    <tbody>${runs.map((r) => {
+      const rec = list(r.creatives_recorded);
+      const okN = rec.filter((x) => x.status === 'replay_ok').length;
+      const errs = list(r.errors);
+      return `<tr><td class="text-secondary">#${r.id}${r.dry_run ? ' <span class="badge bg-secondary-lt">Dry run</span>' : ''}</td>
+        <td class="text-nowrap">${esc(day(r.started_at))} <span class="text-secondary small">${esc(String(r.started_at).slice(11, 16))} UTC</span></td>
+        <td class="text-secondary text-nowrap">${esc(day(r.since))}</td>
+        <td class="text-end">${list(r.campaigns_synced).length} synced${r.campaigns_found != null ? ` <span class="text-secondary small">of ${r.campaigns_found} found${r.campaigns_left ? `, ${r.campaigns_left} left` : ''}</span>` : ''}</td>
+        <td class="text-end">${okN} synced${rec.length - okN ? ` <span class="text-danger small">${rec.length - okN} failed</span>` : ''}${r.creatives_left ? ` <span class="text-secondary small">${r.creatives_left} waiting</span>` : ''}</td>
+        <td class="text-end text-secondary">${r.api_requests ?? ''}</td>
+        <td>${r.status === 'done' ? (errs.length ? `<span class="badge bg-yellow-lt" title="${esc(errs.join('\n'))}">Done, ${errs.length} errors</span>` : '<span class="badge bg-green-lt">Done</span>') : r.status === 'running' ? '<span class="badge bg-blue-lt">Running</span>' : `<span class="badge bg-red-lt" title="${esc(errs.join('\n'))}">Failed</span>`}</td></tr>`;
+    }).join('') || '<tr><td colspan="7"><div class="empty"><p class="empty-title">No runs yet</p></div></td></tr>'}</tbody>
+  </table></div></div></div></div>`;
+  return layout({ title: 'Discovery · Celtra archive', active: 'discovery', body });
+}
+
+export function lastRunSummary(db) {
+  const r = db.prepare(`SELECT * FROM runs WHERE dry_run = 0 ORDER BY id DESC LIMIT 1`).get();
+  if (!r) return null;
+  const list = (s) => { try { return JSON.parse(s) || []; } catch { return []; } };
+  const ok = list(r.creatives_recorded).filter((x) => x.status === 'replay_ok').length;
+  return { started_at: r.started_at, summary: `${list(r.campaigns_synced).length} campaigns synced, ${ok} creatives synced` };
+}
+
+export const notFound = (what) => layout({ title: 'Not found', body: `<div class="page-body"><div class="container-xl"><div class="empty"><div class="empty-icon"><i class="ti ti-mood-empty"></i></div><p class="empty-title">${esc(what)} not found</p><div class="empty-action"><a href="/" class="btn btn-primary">Back to campaigns</a></div></div></div></div>` });

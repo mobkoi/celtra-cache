@@ -48,6 +48,23 @@ function migrate(db) {
       fetched_at    TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS placements_campaign ON placements(campaign_id);
+
+    -- One row per daily discovery run (daily.mjs).
+    CREATE TABLE IF NOT EXISTS runs (
+      id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+      started_at           TEXT NOT NULL,
+      finished_at          TEXT,
+      since                TEXT,     -- campaigns modified on or after this were considered
+      dry_run              INTEGER,
+      campaigns_found      INTEGER,  -- new or changed since the last sync
+      campaigns_synced     TEXT,     -- JSON array of ids
+      campaigns_left       INTEGER,  -- over the per-run limit, picked up next run
+      creatives_recorded   TEXT,     -- JSON array of { id, status }
+      creatives_left       INTEGER,
+      api_requests         INTEGER,
+      errors               TEXT,     -- JSON array
+      status               TEXT      -- running, done, failed
+    );
     CREATE INDEX IF NOT EXISTS campaigns_name ON campaigns(name);
   `);
 }
