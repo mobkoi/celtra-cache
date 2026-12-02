@@ -122,7 +122,14 @@ The pre-fetch step now counts a file as loaded only when its original was downlo
   - The campaign's metadata: sector, holding company, countries, creative formats, goals, brand id, dates and a link to Celtra.
   - Counts of creatives, placements, distinct files (and how often they are reused), total size and creatives saved offline, plus a chip for each creative type.
   - A grid of creatives with Celtra thumbnails, and the placements table showing which creative each serves.
-- **Creative page:** the product card. A creative saved offline plays from its recording, served by the app under `/c/<id>/r/`. Any other creative shows Celtra's live preview, labelled as live because clicks there are real, and its file thumbnails load from Celtra marked "In Celtra".
+- **Creative page:** the product card. A synced creative plays from its recording, served by the app under `/c/<id>/r/`.
+
+The app never shows Celtra's live creatives.
+
+- **Synced creatives:** a creative counts as synced only once its preview has been recorded and has passed the offline check. Its grid thumbnail is the recording's own screenshot.
+- **Every other creative:** marked **Not synced · Awaiting preview**. Its card shows a placeholder phone, and its files are listed from the metadata without thumbnails. No page loads anything from Celtra.
+- **Campaign wording:** pulling a campaign's metadata is called syncing its **details**, so "synced" always refers to a creative's preview.
+- **Placements:** the placements table lists each Celtra placement ID.
 
 Syncing a campaign takes 3 requests (folder, creatives with files, placements), sent through one shared limiter at 1 request per second. The button shows each step and reloads when done. `collect.mjs` uses the same code (`celtra.mjs`) from the command line, for example `node collect.mjs --recent 10`.
 

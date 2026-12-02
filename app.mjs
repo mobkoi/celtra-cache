@@ -11,7 +11,12 @@ import { openDb } from './db.mjs';
 import { Celtra } from './celtra.mjs';
 import { renderCard } from './card.mjs';
 import { cardData } from './card-data.mjs';
-import { loadReplay, readShim, SHIM_PATH, hasCapture, previewPathFor } from './replay-handler.mjs';
+import { loadReplay, readShim, SHIM_PATH, hasCapture } from './replay-handler.mjs';
+import { existsSync, readFileSync } from 'node:fs';
+
+// Thumbnail for a synced creative: the recording's screenshot with the ad in view.
+const shotPath = (id) => new URL(`./captures/${id}/record/02-ad-in-view.png`, import.meta.url).pathname;
+const hasShot = (id) => existsSync(shotPath(id));
 
 const port = Number(process.argv[2] || process.env.PORT || 4320);
 const db = openDb();
@@ -103,6 +108,7 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0}dt{c
 .pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:12px;color:var(--muted);font-size:13px}
 .empty{color:var(--muted);padding:24px;text-align:center}
 .note{font-size:12px;color:var(--muted)}
+code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:1px 5px;white-space:nowrap}
 `;
 
 const layout = (title, body, q = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -163,33 +169,33 @@ function campaignsPage(u) {
   const opt = (v, label, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(label)}</option>`;
   const body = `
   <h1>Campaigns</h1>
-  <p class="sub">Every Celtra campaign is listed by name. Sync one to pull its creatives, files and placements from Celtra.</p>
+  <p class="sub">Every Celtra campaign is listed by name. Sync a campaign's details to list its creatives, files and placements. A creative is synced once its preview is saved; until then it is awaiting a preview.</p>
   <div class="panel"><div class="stats">
     <div class="stat"><b>${t.campaigns.toLocaleString()}</b><span>campaigns in Celtra</span></div>
-    <div class="stat"><b>${t.synced}</b><span>synced</span></div>
+    <div class="stat"><b>${t.synced}</b><span>with details</span></div>
     <div class="stat"><b>${t.creatives}</b><span>creatives</span></div>
     <div class="stat"><b>${t.placements}</b><span>placements</span></div>
     <div class="stat"><b>${t.files.toLocaleString()}</b><span>distinct files</span></div>
-    <div class="stat"><b>${t.saved}</b><span>creatives saved offline</span></div>
+    <div class="stat"><b>${t.saved}</b><span>creatives synced</span></div>
   </div></div>
   <div class="panel">
     <form class="row" method="get" action="/" style="margin-bottom:12px">
       <input type="search" name="q" value="${esc(q)}" placeholder="Campaign name" aria-label="Campaign name" style="flex:1;min-width:180px">
       <select name="sector" aria-label="Sector">${opt('', 'All sectors', sector)}${sectors.map((s) => opt(s.sector, `${s.sector} (${s.n})`, sector)).join('')}</select>
       <select name="type" aria-label="Folder type">${opt('Campaign', 'Campaigns', type)}${opt('Template', 'Templates', type)}${opt('DemoFolder', 'Demo folders', type)}${opt('', 'All folders', type)}</select>
-      <select name="state" aria-label="Sync state">${opt('', 'Synced or not', state)}${opt('synced', 'Synced', state)}${opt('not', 'Not synced', state)}</select>
+      <select name="state" aria-label="Sync state">${opt('', 'Details or not', state)}${opt('synced', 'Details synced', state)}${opt('not', 'No details yet', state)}</select>
       <button>Filter</button>
     </form>
     <div class="tablewrap"><table>
-      <thead><tr><th>Campaign</th><th>Sector</th><th>Modified</th><th class="num">Creatives</th><th class="num">Placements</th><th>Synced</th><th></th></tr></thead>
+      <thead><tr><th>Campaign</th><th>Sector</th><th>Modified</th><th class="num">Creatives</th><th class="num">Placements</th><th>Details</th><th></th></tr></thead>
       <tbody>${rows.map((c) => `<tr>
         <td><a href="/campaigns/${esc(c.id)}">${esc(c.name)}</a>${c.is_archived ? ' <span class="pill">Archived</span>' : ''}${c.folder_clazz && c.folder_clazz !== 'Campaign' ? ` <span class="pill">${esc(TYPE_LABEL[c.folder_clazz] || c.folder_clazz)}</span>` : ''}</td>
         <td>${esc(c.sector || '')}</td>
         <td class="num">${day(c.modified_at)}</td>
         <td class="num">${c.synced_at ? c.creatives_here : c.creatives_here || '<span class="note">—</span>'}</td>
         <td class="num">${c.synced_at ? c.placements_here : '<span class="note">—</span>'}</td>
-        <td>${c.synced_at ? `<span class="pill ok">${esc(ago(c.synced_at))}</span>` : '<span class="pill">Not synced</span>'}</td>
-        <td class="num">${celtra ? `<button data-sync="${esc(c.id)}">${c.synced_at ? 'Resync' : 'Sync'}</button>` : ''}</td>
+        <td>${c.synced_at ? `<span class="pill ok">Updated ${esc(ago(c.synced_at))}</span>` : '<span class="pill">Not yet</span>'}</td>
+        <td class="num">${celtra ? `<button data-sync="${esc(c.id)}">${c.synced_at ? 'Refresh details' : 'Sync details'}</button>` : ''}</td>
       </tr>`).join('') || `<tr><td colspan="7" class="empty">No campaigns match.</td></tr>`}</tbody>
     </table></div>
     <div class="pager">${total.toLocaleString()} match
@@ -227,8 +233,8 @@ function campaignPage(id) {
   const body = `
   <div class="crumb"><a href="/">Campaigns</a></div>
   <div class="row"><h1>${esc(c.name)}</h1><span class="spacer"></span>
-    ${celtra ? `<button class="${c.synced_at ? '' : 'primary'}" data-sync="${esc(id)}">${c.synced_at ? 'Resync from Celtra' : 'Sync from Celtra'}</button>` : ''}</div>
-  <p class="sub">${c.synced_at ? `Synced ${esc(ago(c.synced_at))} · ${esc(day(c.synced_at))}` : 'Not synced yet. Only the name and dates are known. Sync to pull creatives, files and placements (3 requests).'}</p>
+    ${celtra ? `<button class="${c.synced_at ? '' : 'primary'}" data-sync="${esc(id)}">${c.synced_at ? 'Refresh details from Celtra' : 'Sync details from Celtra'}</button>` : ''}</div>
+  <p class="sub">${c.synced_at ? `Details updated ${esc(ago(c.synced_at))} · ${esc(day(c.synced_at))}` : 'No details yet. Only the name and dates are known. Sync details to list creatives, files and placements (3 requests).'}</p>
   <div class="panel">
     <dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${k === 'Celtra' ? v : esc(v)}</dd>`).join('')}</dl>
     ${c.synced_at ? `<div class="stats" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
@@ -236,25 +242,25 @@ function campaignPage(id) {
       <div class="stat"><b>${placements.length}</b><span>placements</span></div>
       <div class="stat"><b>${fileStats.u}</b><span>distinct files (${fileStats.n} uses)</span></div>
       <div class="stat"><b>${mb(fileStats.b)}</b><span>files, counting reuse</span></div>
-      <div class="stat"><b>${creatives.filter((k) => k.capture_status === 'replay_ok').length}</b><span>saved offline</span></div>
+      <div class="stat"><b>${creatives.filter((k) => k.capture_status === 'replay_ok').length}</b><span>creatives synced</span></div>
     </div>
     <div class="row" style="margin-top:12px">${types.map((x) => `<span class="pill acc">${esc(x.t)} · ${x.n}</span>`).join('')}</div>` : ''}
   </div>
   ${creatives.length ? `<div class="panel"><h2>Creatives</h2><div class="grid">${creatives.map((k) => `
     <a class="cr" href="/creatives/${esc(k.id)}">
-      <div class="th">${k.thumbnail_url ? `<img loading="lazy" src="${esc(k.thumbnail_url)}" alt="">` : '<span>No thumbnail</span>'}</div>
+      <div class="th">${k.capture_status === 'replay_ok' && hasShot(k.id) ? `<img loading="lazy" src="/shots/${esc(k.id)}.png" alt="">` : '<span>Awaiting preview</span>'}</div>
       <div class="bd">
         <div class="nm">${esc(k.name)}</div>
         <div class="mt">${esc([k.format, [k.creative_type, k.secondary_creative_type].filter(Boolean).join(' · ')].filter(Boolean).join(' · '))}</div>
         <div class="mt">${esc([k.kpi && `KPI ${k.kpi}`, k.size, `${k.file_count} files`, mb(k.file_bytes)].filter(Boolean).join(' · '))}</div>
-        <div class="row" style="gap:6px">${k.capture_status === 'replay_ok' ? '<span class="pill ok">Saved offline</span>' : '<span class="pill">Live in Celtra</span>'}${k.is_archived ? '<span class="pill">Archived</span>' : ''}${k.creative_type ? '' : '<span class="pill warn">Untagged</span>'}</div>
+        <div class="row" style="gap:6px">${k.capture_status === 'replay_ok' ? '<span class="pill ok">Synced</span>' : '<span class="pill">Not synced</span><span class="pill warn">Awaiting preview</span>'}${k.is_archived ? '<span class="pill">Archived</span>' : ''}${k.creative_type ? '' : '<span class="pill warn">Untagged</span>'}</div>
       </div>
     </a>`).join('')}</div></div>` : ''}
   ${placements.length ? `<div class="panel"><h2>Placements</h2><div class="tablewrap"><table>
-    <thead><tr><th>Placement</th><th>Creative</th><th>Selection</th><th></th></tr></thead>
+    <thead><tr><th>Placement ID</th><th>Placement</th><th>Creative</th><th>Selection</th><th></th></tr></thead>
     <tbody>${placements.map((pl) => {
       const ids = pl.creative_id ? [pl.creative_id] : parse(pl.creative_ids) || [];
-      return `<tr><td>${esc(pl.name)}</td>
+      return `<tr><td><code>${esc(pl.id)}</code></td><td>${esc(pl.name)}</td>
         <td>${ids.map((cid) => (names.has(cid) ? `<a href="/creatives/${esc(cid)}">${esc(names.get(cid))}</a>` : `<span class="note">${esc(cid)}</span>`)).join('<br>') || '<span class="note">None</span>'}</td>
         <td>${esc(pl.selection || '')}</td>
         <td>${pl.is_archived ? '<span class="pill">Archived</span>' : ''}</td></tr>`;
@@ -289,6 +295,9 @@ http.createServer(async (req, res) => {
       return (await getReplay(rm[1])).handle(req, res, rm[2], u.search);
     }
 
+    const shm = u.pathname.match(/^\/shots\/([0-9a-z]+)\.png$/);
+    if (shm && hasShot(shm[1])) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=300' }); return res.end(readFileSync(shotPath(shm[1]))); }
+
     // API
     const sm = u.pathname.match(/^\/api\/campaigns\/([0-9a-z]+)\/sync$/);
     if (sm && req.method === 'POST') {
@@ -312,8 +321,8 @@ http.createServer(async (req, res) => {
         id: km[1], ...r.data,
         assets: replay ? replay.assets : [],
         recording: replay ? replay.recording : null,
-        previewSrc: replay ? replay.previewUrl : `https://${previewPathFor(km[1])}`,
-        live: !replay,
+        previewSrc: replay ? replay.previewUrl : null,
+        pending: !replay,
         back: r.data.meta.campaign ? { href: `/campaigns/${r.data.meta.campaign.id}`, label: r.data.meta.campaign.name } : { href: '/', label: 'Campaigns' },
       });
       return send(res, 200, html);

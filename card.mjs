@@ -1,5 +1,5 @@
-// Product card for a recorded creative: metadata, raw assets, and the live
-// offline replay in a phone frame. Rendered by serve.mjs at /.
+// Product card for a creative: metadata, raw assets, and the offline replay
+// in a phone frame once synced. Rendered by serve.mjs and app.mjs.
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kb = (n) => (n == null ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
@@ -12,16 +12,14 @@ function replayText(c) {
   return `<span class="${ok ? 'ok' : 'no'}">${ok ? 'Passed' : 'Failed'}</span> ${esc(c.replayed_at.slice(0, 10))} · ${c.replay_served} requests served, ${missing} missing${errors ? ` · ${errors} page error${errors > 1 ? 's' : ''}` : ''}`;
 }
 
-// live: no offline copy yet, so the preview is Celtra's own and thumbnails
-// load from Celtra. back: { href, label } for a link back to the campaign.
-export function renderCard({ id, meta, capture, assets = [], recording = null, previewSrc, live = false, back = null }) {
+// pending: not synced yet (no saved preview). Nothing is loaded from Celtra:
+// the preview shows a placeholder and files show without thumbnails.
+// back: { href, label } for a link back to the campaign.
+export function renderCard({ id, meta, capture, assets = [], recording = null, previewSrc, pending = false, back = null }) {
   const m = meta || { id, name: `Creative ${id}`, files: [] };
   const ca = m.creativeAttributes || {};
   const camp = m.campaign || {};
   const files = (m.files || []).length ? m.files : assets.map((a) => ({ name: a.name, type: a.type }));
-  const celtraFile = (f, small) => f.hash
-    ? `https://cache-ssl.celtra.com/api/blobs/${f.hash}/${encodeURIComponent(f.name)}${small ? '?transform=crush&resize=80x80' : ''}`
-    : null;
 
   const facts = [
     ['Campaign', camp.name && camp.url ? `<a href="${esc(camp.url)}" target="_blank" rel="noopener">${esc(camp.name)}</a>` : esc(camp.name)],
@@ -40,20 +38,20 @@ export function renderCard({ id, meta, capture, assets = [], recording = null, p
     ['Template', esc(m.templateName)],
     ['Click-through', (m.destinations || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('<br>')],
     ['Status', m.isArchived ? 'Archived' : ''],
-    ['Offline replay', capture?.replayed_at ? replayText(capture) : capture ? 'Recorded, not yet checked offline' : 'Not saved yet'],
+    ['Preview', capture?.replayed_at ? replayText(capture) : capture ? 'Recorded, not yet checked' : '<span class="lv">Not synced</span> Awaiting preview'],
   ].filter(([, v]) => v);
 
   const byName = new Map(assets.map((a) => [a.name, a]));
   const rows = files.map((f) => {
     const a = byName.get(f.name);
-    const href = a ? a.url : celtraFile(f, false);
-    const thumbSrc = a && /image/.test(a.mime) ? a.url : f.type === 'image' ? celtraFile(f, true) : null;
+    const href = a ? a.url : null;
+    const thumbSrc = a && /image/.test(a.mime) ? a.url : null;
     const thumb = thumbSrc
       ? `<img loading="lazy" src="${esc(thumbSrc)}" alt="">`
       : `<span class="ph">${esc((f.type || '?').slice(0, 3))}</span>`;
     const dims = f.width ? `${f.width}×${f.height}` : '';
     const dur = f.duration ? `${Number(f.duration).toFixed(1)} s` : '';
-    const badge = a ? '<span class="ok">Saved</span>' : live ? '<span class="lv">In Celtra</span>' : '<span class="no">Missing</span>';
+    const badge = a ? '<span class="ok">Saved</span>' : pending ? '<span class="lv">Not synced</span>' : '<span class="no">Missing</span>';
     return `<tr>
       <td class="t">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${thumb}</a>` : thumb}</td>
       <td class="n">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)}</td>
@@ -97,8 +95,9 @@ td.t img,.ph{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1p
 .ph{display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);text-transform:uppercase}
 .ok,.no,.lv{font-size:11px;padding:2px 7px;border-radius:99px;white-space:nowrap}.ok{color:var(--ok);background:var(--okbg)}.no{color:var(--no);background:var(--nobg)}.lv{color:var(--muted);background:var(--bg);border:1px solid var(--line)}
 .crumb{color:var(--muted);font-size:13px;margin-bottom:6px}.crumb a{color:var(--accent);text-decoration:none}
-.livebar{background:#fbf0d9;color:#8a5a00;border-radius:8px;padding:8px 10px;font-size:12px;max-width:375px;margin:0 auto 10px}
-@media (prefers-color-scheme:dark){.livebar{background:#3a2e14;color:#f0c46a}}
+.await{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px;text-align:center;background:#f1f0ec;color:#6b6b73;font-size:13px}
+.await b{color:#1b1b1f;font-size:15px}
+@media (prefers-color-scheme:dark){.await{background:#202024;color:#9a9aa3}.await b{color:#ececef}}
 .phonewrap .phone{margin-top:4px}
 .phone{width:375px;max-width:100%;margin:0 auto;background:var(--phone);border-radius:46px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .screen{position:relative;border-radius:34px;overflow:hidden;background:#fff;aspect-ratio:375/760}
@@ -110,7 +109,7 @@ button:hover{border-color:var(--accent)}
 <body><main>
   ${back ? `<div class="crumb"><a href="/">Campaigns</a> / <a href="${esc(back.href)}">${esc(back.label)}</a></div>` : ''}
   <div class="top"><h1>${esc(m.name)}</h1><span class="id">${esc(m.id || id)}</span></div>
-  <p class="sub">${live ? 'Not saved offline yet. The preview and thumbnails below load live from Celtra.' : 'Offline copy, served from a recording. Nothing loads from Celtra.'}${m.previewUrl ? ` Original: <a href="${esc(m.previewUrl)}" target="_blank" rel="noopener">Celtra preview</a>.` : ''}</p>
+  <p class="sub">${pending ? 'Not synced. Awaiting a preview. The details and file list below are from Celtra\'s metadata; nothing is loaded from Celtra.' : 'Synced. Offline copy, served from a recording. Nothing loads from Celtra.'}</p>
   <div class="grid">
       <section class="panel">
         <h2>Creative</h2>
@@ -132,9 +131,8 @@ button:hover{border-color:var(--accent)}
       </section>
     <section class="panel phonewrap">
       <h2>Preview</h2>
-      ${live ? '<div class="livebar">Live from Celtra. Clicks here are real and may be tracked by Celtra.</div>' : ''}
-      <div class="phone"><div class="screen"><iframe id="pv" src="${esc(previewSrc)}" title="Creative preview" allow="autoplay"></iframe></div></div>
-      <div class="bar" style="max-width:375px;margin:10px auto 0"><span>Scroll inside the phone to reveal the ad</span><button onclick="document.getElementById('pv').src=document.getElementById('pv').src">Reload</button></div>
+      <div class="phone"><div class="screen">${previewSrc ? `<iframe id="pv" src="${esc(previewSrc)}" title="Creative preview" allow="autoplay"></iframe>` : '<div class="await"><b>Awaiting preview</b><span>This creative is not synced yet. Its preview appears here once it has been recorded and checked.</span></div>'}</div></div>
+      ${previewSrc ? `<div class="bar" style="max-width:375px;margin:10px auto 0"><span>Scroll inside the phone to reveal the ad</span><button onclick="document.getElementById('pv').src=document.getElementById('pv').src">Reload</button></div>` : ''}
     </section>
   </div>
 </main></body></html>`;
