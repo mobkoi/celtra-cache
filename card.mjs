@@ -12,11 +12,16 @@ function replayText(c) {
   return `<span class="${ok ? 'ok' : 'no'}">${ok ? 'Passed' : 'Failed'}</span> ${esc(c.replayed_at.slice(0, 10))} · ${c.replay_served} requests served, ${missing} missing${errors ? ` · ${errors} page error${errors > 1 ? 's' : ''}` : ''}`;
 }
 
-export function renderCard({ id, meta, capture, assets, recording, previewSrc }) {
+// live: no offline copy yet, so the preview is Celtra's own and thumbnails
+// load from Celtra. back: { href, label } for a link back to the campaign.
+export function renderCard({ id, meta, capture, assets = [], recording = null, previewSrc, live = false, back = null }) {
   const m = meta || { id, name: `Creative ${id}`, files: [] };
   const ca = m.creativeAttributes || {};
   const camp = m.campaign || {};
   const files = (m.files || []).length ? m.files : assets.map((a) => ({ name: a.name, type: a.type }));
+  const celtraFile = (f, small) => f.hash
+    ? `https://cache-ssl.celtra.com/api/blobs/${f.hash}/${encodeURIComponent(f.name)}${small ? '?transform=crush&resize=80x80' : ''}`
+    : null;
 
   const facts = [
     ['Campaign', camp.name && camp.url ? `<a href="${esc(camp.url)}" target="_blank" rel="noopener">${esc(camp.name)}</a>` : esc(camp.name)],
@@ -32,23 +37,29 @@ export function renderCard({ id, meta, capture, assets, recording, previewSrc })
     ['Created', esc(m.created)],
     ['Modified', esc(m.modified)],
     ['Trafficking', esc(m.traffickingStatus)],
-    ['Offline replay', capture?.replayed_at ? replayText(capture) : capture ? 'Recorded, not yet checked offline' : ''],
+    ['Template', esc(m.templateName)],
+    ['Click-through', (m.destinations || []).map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`).join('<br>')],
+    ['Status', m.isArchived ? 'Archived' : ''],
+    ['Offline replay', capture?.replayed_at ? replayText(capture) : capture ? 'Recorded, not yet checked offline' : 'Not saved yet'],
   ].filter(([, v]) => v);
 
   const byName = new Map(assets.map((a) => [a.name, a]));
   const rows = files.map((f) => {
     const a = byName.get(f.name);
-    const thumb = a && /image/.test(a.mime)
-      ? `<img loading="lazy" src="${esc(a.url)}" alt="">`
+    const href = a ? a.url : celtraFile(f, false);
+    const thumbSrc = a && /image/.test(a.mime) ? a.url : f.type === 'image' ? celtraFile(f, true) : null;
+    const thumb = thumbSrc
+      ? `<img loading="lazy" src="${esc(thumbSrc)}" alt="">`
       : `<span class="ph">${esc((f.type || '?').slice(0, 3))}</span>`;
     const dims = f.width ? `${f.width}×${f.height}` : '';
     const dur = f.duration ? `${Number(f.duration).toFixed(1)} s` : '';
+    const badge = a ? '<span class="ok">Saved</span>' : live ? '<span class="lv">In Celtra</span>' : '<span class="no">Missing</span>';
     return `<tr>
-      <td class="t">${a ? `<a href="${esc(a.url)}" target="_blank">${thumb}</a>` : thumb}</td>
-      <td class="n">${a ? `<a href="${esc(a.url)}" target="_blank">${esc(f.name)}</a>` : esc(f.name)}</td>
+      <td class="t">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${thumb}</a>` : thumb}</td>
+      <td class="n">${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(f.name)}</a>` : esc(f.name)}</td>
       <td>${esc(f.type)}</td><td class="num">${esc(dims)}</td><td class="num">${esc(dur)}</td>
       <td class="num">${kb(f.size)}</td>
-      <td class="c">${a ? '<span class="ok">Saved</span>' : '<span class="no">Missing</span>'}</td>
+      <td class="c">${badge}</td>
     </tr>`;
   }).join('');
   const saved = files.filter((f) => byName.has(f.name)).length;
@@ -84,7 +95,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 td.n{word-break:break-all}td.n a{color:inherit;text-decoration:none}td.n a:hover{color:var(--accent);text-decoration:underline}
 td.t img,.ph{width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block;background:var(--bg)}
 .ph{display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted);text-transform:uppercase}
-.ok,.no{font-size:11px;padding:2px 7px;border-radius:99px;white-space:nowrap}.ok{color:var(--ok);background:var(--okbg)}.no{color:var(--no);background:var(--nobg)}
+.ok,.no,.lv{font-size:11px;padding:2px 7px;border-radius:99px;white-space:nowrap}.ok{color:var(--ok);background:var(--okbg)}.no{color:var(--no);background:var(--nobg)}.lv{color:var(--muted);background:var(--bg);border:1px solid var(--line)}
+.crumb{color:var(--muted);font-size:13px;margin-bottom:6px}.crumb a{color:var(--accent);text-decoration:none}
+.livebar{background:#fbf0d9;color:#8a5a00;border-radius:8px;padding:8px 10px;font-size:12px;max-width:375px;margin:0 auto 10px}
+@media (prefers-color-scheme:dark){.livebar{background:#3a2e14;color:#f0c46a}}
 .phonewrap .phone{margin-top:4px}
 .phone{width:375px;max-width:100%;margin:0 auto;background:var(--phone);border-radius:46px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .screen{position:relative;border-radius:34px;overflow:hidden;background:#fff;aspect-ratio:375/760}
@@ -94,8 +108,9 @@ button{font:inherit;font-size:12px;border:1px solid var(--line);background:var(-
 button:hover{border-color:var(--accent)}
 </style></head>
 <body><main>
+  ${back ? `<div class="crumb"><a href="/">Campaigns</a> / <a href="${esc(back.href)}">${esc(back.label)}</a></div>` : ''}
   <div class="top"><h1>${esc(m.name)}</h1><span class="id">${esc(m.id || id)}</span></div>
-  <p class="sub">Offline copy, served from a recording. Nothing loads from Celtra.${m.previewUrl ? ` Original: <a href="${esc(m.previewUrl)}" target="_blank" rel="noopener">Celtra preview</a>.` : ''}</p>
+  <p class="sub">${live ? 'Not saved offline yet. The preview and thumbnails below load live from Celtra.' : 'Offline copy, served from a recording. Nothing loads from Celtra.'}${m.previewUrl ? ` Original: <a href="${esc(m.previewUrl)}" target="_blank" rel="noopener">Celtra preview</a>.` : ''}</p>
   <div class="grid">
       <section class="panel">
         <h2>Creative</h2>
@@ -103,9 +118,9 @@ button:hover{border-color:var(--accent)}
         <div class="stats">
           <div class="stat"><b>${saved} / ${files.length}</b><span>assets saved</span></div>
           <div class="stat"><b>${kb(files.reduce((s, f) => s + (f.size || 0), 0))}</b><span>asset size</span></div>
-          <div class="stat"><b>${recording.requests}</b><span>requests recorded</span></div>
+          ${recording ? `<div class="stat"><b>${recording.requests}</b><span>requests recorded</span></div>
           <div class="stat"><b>${kb(recording.bytes)}</b><span>recording size</span></div>
-          <div class="stat"><b>${esc(recording.recorded)}</b><span>recorded</span></div>
+          <div class="stat"><b>${esc(recording.recorded)}</b><span>recorded</span></div>` : ''}
         </div>
       </section>
       <section class="panel assets">
@@ -117,6 +132,7 @@ button:hover{border-color:var(--accent)}
       </section>
     <section class="panel phonewrap">
       <h2>Preview</h2>
+      ${live ? '<div class="livebar">Live from Celtra. Clicks here are real and may be tracked by Celtra.</div>' : ''}
       <div class="phone"><div class="screen"><iframe id="pv" src="${esc(previewSrc)}" title="Creative preview" allow="autoplay"></iframe></div></div>
       <div class="bar" style="max-width:375px;margin:10px auto 0"><span>Scroll inside the phone to reveal the ad</span><button onclick="document.getElementById('pv').src=document.getElementById('pv').src">Reload</button></div>
     </section>

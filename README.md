@@ -113,6 +113,21 @@ The catalog now holds the three creatives tested here. All have every file saved
 
 The pre-fetch step now counts a file as loaded only when its original was downloaded. A resized image (`?transform=…`) or a video played through Celtra's 480p stream (`/videoStream/`) is not the original. Before this change, Grand Seiko's 2.9 MB hero video was saved only as the stream, and Nike's tiles only resized.
 
+### Catalog app
+
+`node app.mjs 4320` opens a catalog at `http://127.0.0.1:4320/`. It is the `celtra-catalog` entry in `.claude/launch.json`. Sync needs the Celtra API credentials in `.env`.
+
+- **Campaigns:** every Celtra campaign by name, from one indexing request (8,584 top-level folders, 8,501 of them campaigns). Search by name, and filter by sector, folder type (campaign, template, demo folder) and sync state. Synced campaigns list first, with creative and placement counts. Each row has a Sync or Resync button.
+- **Campaign page:**
+  - The campaign's metadata: sector, holding company, countries, creative formats, goals, brand id, dates and a link to Celtra.
+  - Counts of creatives, placements, distinct files (and how often they are reused), total size and creatives saved offline, plus a chip for each creative type.
+  - A grid of creatives with Celtra thumbnails, and the placements table showing which creative each serves.
+- **Creative page:** the product card. A creative saved offline plays from its recording, served by the app under `/c/<id>/r/`. Any other creative shows Celtra's live preview, labelled as live because clicks there are real, and its file thumbnails load from Celtra marked "In Celtra".
+
+Syncing a campaign takes 3 requests (folder, creatives with files, placements), sent through one shared limiter at 1 request per second. The button shows each step and reloads when done. `collect.mjs` uses the same code (`celtra.mjs`) from the command line, for example `node collect.mjs --recent 10`.
+
+Synced so far: the 10 most recently modified live campaigns, from one run of 32 requests in 51 seconds. They include Cartier - Love - GLOABL - 27Q1 (13 creatives, 12 placements, 39 distinct files used 132 times), Hennessy, Rolex, Creed and Puma. Together that is 63 creatives and 35 placements. Campaign placement names often encode the deal route, for example `CEL_EQUPG_US_PGMISCRL`.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.

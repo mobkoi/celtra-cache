@@ -12,7 +12,87 @@ export function openDb(path = DB_PATH) {
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// Columns added after the first version. SQLite has no ADD COLUMN IF NOT EXISTS.
+const ADDED_COLUMNS = {
+  campaigns: {
+    folder_clazz: 'TEXT', countries: 'TEXT', goals: 'TEXT', creative_count: 'INTEGER', archived_creative_count: 'INTEGER',
+    placement_count: 'INTEGER', creative_formats: 'TEXT', subfolder_count: 'INTEGER', synced_at: 'TEXT',
+  },
+  creatives: {
+    template_name: 'TEXT', workflow_status: 'TEXT', is_published: 'INTEGER', version: 'INTEGER', source_creative_id: 'TEXT',
+    destinations: 'TEXT', authoring_url: 'TEXT',
+  },
+};
+function migrate(db) {
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const [col, type] of Object.entries(cols)) if (!have.has(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS placements (
+      id            TEXT PRIMARY KEY,
+      campaign_id   TEXT REFERENCES campaigns(id),
+      folder_id     TEXT,
+      name          TEXT,
+      creative_id   TEXT,   -- for a fixed creative selection
+      creative_ids  TEXT,   -- JSON array, for rotations
+      selection     TEXT,   -- Celtra creativeSelectionAlgo clazz, e.g. Fixed
+      supplier_id   TEXT,
+      is_archived   INTEGER,
+      preview_url   TEXT,
+      raw_json      TEXT,
+      fetched_at    TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS placements_campaign ON placements(campaign_id);
+    CREATE INDEX IF NOT EXISTS campaigns_name ON campaigns(name);
+  `);
+}
+
+// Light upsert from the account-wide folder list: name, dates and attributes
+// only, so it never overwrites what a full campaign sync stored.
+export function indexCampaign(db, c) {
+  db.prepare(`INSERT INTO campaigns (id, name, brand_id, sector, holding_company, secondary_brand, is_archived, created_at, modified_at, celtra_url, folder_clazz, fetched_at)
+    VALUES (@id, @name, @brand_id, @sector, @holding_company, @secondary_brand, @is_archived, @created_at, @modified_at, @celtra_url, @folder_clazz, @fetched_at)
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name, brand_id=excluded.brand_id, sector=excluded.sector, holding_company=excluded.holding_company,
+      secondary_brand=excluded.secondary_brand, is_archived=excluded.is_archived, created_at=excluded.created_at, modified_at=excluded.modified_at,
+      folder_clazz=excluded.folder_clazz`).run({
+    id: c.id, name: c.name ?? null, brand_id: c.brand_id ?? null, sector: c.sector ?? null, holding_company: c.holding_company ?? null,
+    secondary_brand: c.secondary_brand ?? null, is_archived: c.is_archived ? 1 : 0, created_at: c.created_at ?? null, modified_at: c.modified_at ?? null,
+    celtra_url: `https://mobkoi-uk.celtra.com/#/campaigns/${c.id}`, folder_clazz: c.folder_clazz ?? null, fetched_at: new Date().toISOString(),
+  });
+}
+
+export function markCampaignSynced(db, id, d) {
+  db.prepare(`UPDATE campaigns SET countries=?, goals=?, creative_count=?, archived_creative_count=?, placement_count=?, creative_formats=?,
+      subfolder_count=?, synced_at=? WHERE id=?`)
+    .run(JSON.stringify(d.countries ?? []), JSON.stringify(d.goals ?? null), d.creative_count ?? null, d.archived_creative_count ?? null,
+      d.placement_count ?? null, JSON.stringify(d.creative_formats ?? []), d.subfolder_count ?? null, new Date().toISOString(), id);
+}
+
+export function setCreativeExtras(db, id, d) {
+  db.prepare(`UPDATE creatives SET template_name=?, workflow_status=?, is_published=?, version=?, source_creative_id=?, destinations=?, authoring_url=? WHERE id=?`)
+    .run(d.template_name ?? null, d.workflow_status ?? null, d.is_published == null ? null : d.is_published ? 1 : 0, d.version ?? null,
+      d.source_creative_id ?? null, JSON.stringify(d.destinations ?? []), d.authoring_url ?? null, id);
+}
+
+export function replacePlacements(db, campaignId, rows) {
+  const del = db.prepare('DELETE FROM placements WHERE campaign_id = ?');
+  const ins = db.prepare(`INSERT OR REPLACE INTO placements (id, campaign_id, folder_id, name, creative_id, creative_ids, selection, supplier_id, is_archived, preview_url, raw_json, fetched_at)
+    VALUES (@id, @campaign_id, @folder_id, @name, @creative_id, @creative_ids, @selection, @supplier_id, @is_archived, @preview_url, @raw_json, @fetched_at)`);
+  const at = new Date().toISOString();
+  db.transaction(() => {
+    del.run(campaignId);
+    for (const p of rows) ins.run({
+      id: p.id, campaign_id: campaignId, folder_id: p.folderId ?? null, name: p.name ?? null,
+      creative_id: p.creativeSelectionAlgo?.creativeId ?? null, creative_ids: JSON.stringify(p.creativesIds ?? []),
+      selection: p.creativeSelectionAlgo?.clazz ?? null, supplier_id: p.supplierId ?? null, is_archived: p.isArchived ? 1 : 0,
+      preview_url: p.previewUrl ? p.previewUrl.replace(/^http:/, 'https:') : null, raw_json: JSON.stringify(p), fetched_at: at,
+    });
+  })();
 }
 
 const SCHEMA = `
