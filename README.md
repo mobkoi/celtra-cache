@@ -182,6 +182,26 @@ Celtra's Sector field only covers 2024 onwards (92 to 100% filled; 2 to 7% for 2
 - **CRM categories by brand:** Mobkoi's CRM has tier, IAB category and detailed categories, including Gambling (62 campaigns) and Alcoholic Beverages (173). Matching on the brand at the start of each Celtra campaign name links 62% of Celtra campaigns to a CRM brand (5,269 of 8,501, from a partial CRM pull). That includes 54 to 69% of 2018 to 2023, and gambling brands such as PokerStars, Sky Bet and DraftKings.
 - **AI tagging:** this would read each synced creative's screenshot and key assets, because on-screen copy is baked into images. The estimate is about 5,000 input and 400 output tokens per creative, unmeasured. For roughly 50,000 creatives that is about $35 on Claude Haiku 5.5 or $700 on Claude Sonnet 5.5 at list prices, half that with the Batch API. Deferred by Nathan. The suggested first step is a test on 50 creatives comparing the two models.
 
+**Haiku test, 2026-12-02:** `tag.mjs` tags synced creatives with Claude Haiku 5.5 at effort `low`, using structured output. For each creative it sends up to 4 recording screenshots, the 3 largest original images and the known metadata, including click-through domains read from the creative. It stores the result in `content_tags`.
+
+Run on the 5 synced creatives:
+
+| Creative | Brand | Category | Tier | Sensitive | Confidence | Tokens (in+out) | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Grand Seiko - Winter Dials | Grand Seiko | Luxury watches | Luxury | none | medium | 4,914+384 | $0.00068 |
+| LA Times - Platoon - Pajaros | Platoon | Classical music recordings, Grammy consideration | Unknown | none | high | 5,260+776 | $0.00091 |
+| LA Times - Platoon - Emily | Platoon | Classical music recordings | Unknown | none | medium | 5,261+593 | $0.00082 |
+| Bulgari - Holiday Q426 - Hotspots | Bulgari | Luxury jewelry | Luxury | none | high | 12,370+389 | $0.00143 |
+| Nike - NikeSKIMS - Stretch Knit | Nike x SKIMS | Activewear and loungewear | Premium | none | high | 3,787+797 | $0.00078 |
+
+- **Cost:** $0.0046 for all 5. That averages $0.0009 per creative, about $46 per 50,000 creatives at list price, or about $23 with the Batch API. Bulgari cost the most because its largest images are big.
+- **What it got right:** brand, category, tier and the mechanic were right for all 5. It also noticed an unrelated fashion image among one Platoon creative's files.
+- **Issues to fix before scaling:**
+  - It missed some on-screen copy, for example Bulgari's "Tap and hold to discover the collection".
+  - It counts the publisher's "ADVERTISEMENT" label as copy.
+  - For Grand Seiko it named "Spring Drive" and "UFA" watches, which may not be in the creative. The prompt should forbid naming products that are not visible.
+- **Coverage:** no sensitive categories appeared in this set, so the gambling and alcohol flags are untested. They need a test on known gambling and alcohol creatives.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.
