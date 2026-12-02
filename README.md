@@ -82,6 +82,37 @@ The phone frame loads from `localhost` while the card is on `127.0.0.1`. The dif
 
 `meta.json` was written by hand from the Celtra API for this creative. A batch export would write it automatically.
 
+### Catalog database
+
+Collected information goes into a local SQLite catalog, `data/catalog.sqlite`, which is git-ignored. The schema is in `db.mjs` and maps one to one onto BigQuery or Postgres later.
+
+| Table | One row per | Holds |
+| --- | --- | --- |
+| `campaigns` | Celtra campaign (top-level folder) | name, brand id, sector, holding company, secondary brand, dates, archived, raw JSON |
+| `creatives` | creative | campaign, name, format, product, SDKs, platforms, device, size, KPI, creative format and type, trafficking status, dates, preview and thumbnail URLs, raw JSON |
+| `files` | file a creative uses | blob hash, name, type, size, width, height, duration |
+| `captures` | recording | request count and size, files referenced, loaded and pre-fetched, page errors, and the offline replay result (`replay_ok` or `replay_failed`) |
+| `attribute_values` | custom attribute value | Celtra's value id and its label, e.g. Sector = Fashion |
+| `catalog` (view) | creative | creative joined with campaign, file count and size, and latest capture status |
+
+How it fills:
+
+- **`collect.mjs`** reads the Celtra API: attribute labels, every campaign folder, then one creatives call per campaign with its files. It is read-only and throttled, and it skips campaigns whose modified time has not changed. It needs a Celtra API app in `CELTRA_APP_ID` and `CELTRA_APP_SECRET`. Not yet run: no API credentials were available. The calls and fields are the ones tested through the browser.
+- **`record.mjs`** adds a capture row after each recording. **`replay.mjs`** stores the offline replay result on it.
+- **`import-capture.mjs`** loads a creative from what is on disk, without the API. That is `meta.json` if present, plus the full file list (name, hash, size, dimensions) read from the compiled creative inside the recording.
+
+The product card reads the catalog on each request, and shows the replay check, for example "Passed · 106 requests served, 0 missing".
+
+The catalog now holds the three creatives tested here. All have every file saved and passed offline replay:
+
+| Creative | Campaign | Sector | Type | Files | Recording |
+| --- | --- | --- | --- | --- | --- |
+| Bulgari - Holiday Q426 - Hotspots (`0382d1e9`) | Miki's Test | DEMOS | Hotspot | 63 (17.2 MB) | 18.1 MB |
+| Grand Seiko - Winter Dials - Tabs (`c57f6d45`) | Grand Seiko - Winter Dials - FR - 26Q4 | Luxury Accessories | Tabs | 70 (13.7 MB) | 17.2 MB |
+| Nike - NikeSKIMS - Stretch Knit (`479dd40b`) | Nike - NikeSKIMS - USA - 26Q1 | Fashion | Display Animated | 47 (1.7 MB) | 3.0 MB |
+
+The pre-fetch step now counts a file as loaded only when its original was downloaded. A resized image (`?transform=…`) or a video played through Celtra's 480p stream (`/videoStream/`) is not the original. Before this change, Grand Seiko's 2.9 MB hero video was saved only as the stream, and Nike's tiles only resized.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.

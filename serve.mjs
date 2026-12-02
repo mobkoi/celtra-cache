@@ -10,6 +10,7 @@
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { renderCard } from './card.mjs';
+import { openDb, getCreativeCard } from './db.mjs';
 
 const id = process.argv[2] || '0382d1e9';
 const port = Number(process.argv[3] || process.env.PORT || 4317);
@@ -43,6 +44,27 @@ const recording = {
   recorded: (await stat(harPath)).mtime.toISOString().slice(0, 10),
 };
 
+// The card reads the catalog on every request, so it shows the latest collect
+// and replay results. Without a catalog row it falls back to meta.json.
+const db = openDb();
+const parse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+function cardData() {
+  const row = getCreativeCard(db, id);
+  if (!row) return { meta, capture: null };
+  const { creative: c, files, capture, campaign } = row;
+  return {
+    capture,
+    meta: {
+      id: c.id, name: c.name, format: c.format, product: c.product, sdks: parse(c.sdks) || [], platforms: parse(c.platforms) || [],
+      device: c.device, size: c.size, created: c.created_at, modified: c.modified_at, traffickingStatus: c.trafficking_status,
+      previewUrl: c.preview_url,
+      creativeAttributes: { KPIs: c.kpi, 'Creative Format': c.creative_format, 'Creative Type': c.creative_type, 'Secondary Creative Type': c.secondary_creative_type },
+      campaign: campaign && { name: campaign.name, url: campaign.celtra_url, attributes: { Sector: campaign.sector, 'Holding Company': campaign.holding_company } },
+      files: files.map((f) => ({ name: f.name, type: f.type, size: f.size, width: f.width, height: f.height, duration: f.duration })),
+    },
+  };
+}
+
 // Point every Celtra host, and every other host the recording used (for example
 // Mobkoi's own scripts on static.mobkoi.com), at this server, in plain and
 // JSON-escaped form. "https://host" becomes "http://localhost/r/host"; a bare
@@ -71,7 +93,7 @@ http
     }
     if (u.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end(renderCard({ id, meta, assets, recording, previewSrc: `http://localhost:${port}${previewPath}` }));
+      return res.end(renderCard({ id, ...cardData(), assets, recording, previewSrc: `http://localhost:${port}${previewPath}` }));
     }
     if (u.pathname === '/replay') {
       res.writeHead(302, { location: `http://localhost:${port}${previewPath}` });

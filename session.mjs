@@ -107,10 +107,14 @@ export async function script(page, id, shotsDir) {
       } catch {}
       return names;
     };
-    const seen = walk(window).join('\n');
+    // Only an untransformed download of the original counts as loaded. Resized
+    // images (?transform=...) and video streams (/videoStream/) are not the original.
+    const originals = new Set(walk(window)
+      .map((u) => (u.match(/\/api\/blobs\/([0-9a-f]{64})\/[^?]*$/) || [])[1])
+      .filter(Boolean));
     const out = { alreadyLoaded: 0, fetched: 0, failed: [] };
     for (const f of files) {
-      if (seen.includes(f.hash)) { out.alreadyLoaded++; continue; }
+      if (originals.has(f.hash)) { out.alreadyLoaded++; continue; }
       const url = `https://cache-ssl.celtra.com/api/blobs/${f.hash}/${encodeURIComponent(f.name)}`;
       try { const r = await fetch(url); await r.arrayBuffer(); r.ok ? out.fetched++ : out.failed.push(f.name); }
       catch { out.failed.push(f.name); }
@@ -119,6 +123,30 @@ export async function script(page, id, shotsDir) {
   }, files);
   console.log(`Referenced files: ${files.length}. Loaded by the session: ${result.alreadyLoaded}. Fetched: ${result.fetched}. Failed: ${result.failed.length ? result.failed.join(', ') : 0}`);
   return { referencedFiles: files.length, ...result };
+}
+
+// Full file records from the compiled creative: its first "files" array of
+// {"clazz":"File", name, blobHash, isAsset, meta:{size, contentType, width, height}}.
+// The creative is stored as escaped JSON inside a JavaScript string.
+export function filesFromBundle(bundle) {
+  const start = bundle.indexOf('\\"files\\":[{\\"clazz\\":\\"File\\"');
+  if (start < 0) return [];
+  let i = bundle.indexOf('[', start), depth = 0, end = -1;
+  for (let k = i; k < bundle.length; k++) {
+    const ch = bundle[k];
+    if (ch === '[' || ch === '{') depth++;
+    else if (ch === ']' || ch === '}') { depth--; if (depth === 0) { end = k; break; } }
+  }
+  if (end < 0) return [];
+  const escaped = bundle.slice(i, end + 1);
+  let list;
+  try { list = JSON.parse(JSON.parse(`"${escaped}"`)); } catch { return []; }
+  return list.filter((f) => f.clazz === 'File').map((f) => ({
+    name: f.name, blobHash: f.blobHash, isAsset: f.isAsset,
+    type: (f.meta?.contentType || '').split('/')[0] || null,
+    size: f.meta?.size ?? null, width: f.meta?.width ?? null, height: f.meta?.height ?? null,
+    duration: f.meta?.duration ?? null, hasAudio: f.meta?.hasAudio ?? null,
+  }));
 }
 
 // The compiled creative lists its files as {"name": ..., "blobHash": ...}

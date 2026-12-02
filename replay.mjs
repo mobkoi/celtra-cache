@@ -5,6 +5,7 @@
 import { chromium, devices } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { script, pressAndHold, launchOptions } from './session.mjs';
+import { openDb, addReplay } from './db.mjs';
 
 const id = process.argv[2] || '0382d1e9';
 const dir = `captures/${id}`;
@@ -75,3 +76,5 @@ await browser.close();
 const report = { servedExact: log.exact, servedByPath: log.pathMatch, missing: log.missing, pageErrors: errors };
 await writeFile(`${dir}/replay/report.json`, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));
+
+addReplay(openDb(), id, { served: log.exact + log.pathMatch.length, missing: log.missing, pageErrors: errors });

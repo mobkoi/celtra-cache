@@ -4,7 +4,15 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const kb = (n) => (n == null ? '' : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
-export function renderCard({ id, meta, assets, recording, previewSrc }) {
+const parseList = (s) => { try { return JSON.parse(s) || []; } catch { return []; } };
+function replayText(c) {
+  const missing = parseList(c.replay_missing).length;
+  const errors = parseList(c.replay_page_errors).length;
+  const ok = c.status === 'replay_ok';
+  return `<span class="${ok ? 'ok' : 'no'}">${ok ? 'Passed' : 'Failed'}</span> ${esc(c.replayed_at.slice(0, 10))} · ${c.replay_served} requests served, ${missing} missing${errors ? ` · ${errors} page error${errors > 1 ? 's' : ''}` : ''}`;
+}
+
+export function renderCard({ id, meta, capture, assets, recording, previewSrc }) {
   const m = meta || { id, name: `Creative ${id}`, files: [] };
   const ca = m.creativeAttributes || {};
   const camp = m.campaign || {};
@@ -13,6 +21,7 @@ export function renderCard({ id, meta, assets, recording, previewSrc }) {
   const facts = [
     ['Campaign', camp.name && camp.url ? `<a href="${esc(camp.url)}" target="_blank" rel="noopener">${esc(camp.name)}</a>` : esc(camp.name)],
     ['Sector', esc(camp.attributes?.Sector)],
+    ['Holding company', esc(camp.attributes?.['Holding Company'])],
     ['Format', esc(m.format)],
     ['Creative format', esc(ca['Creative Format'])],
     ['Creative type', esc([ca['Creative Type'], ca['Secondary Creative Type']].filter(Boolean).join(' · '))],
@@ -23,6 +32,7 @@ export function renderCard({ id, meta, assets, recording, previewSrc }) {
     ['Created', esc(m.created)],
     ['Modified', esc(m.modified)],
     ['Trafficking', esc(m.traffickingStatus)],
+    ['Offline replay', capture?.replayed_at ? replayText(capture) : capture ? 'Recorded, not yet checked offline' : ''],
   ].filter(([, v]) => v);
 
   const byName = new Map(assets.map((a) => [a.name, a]));

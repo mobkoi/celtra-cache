@@ -3,6 +3,8 @@
 import { chromium, devices } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { script, launchOptions } from './session.mjs';
+import { openDb } from './db.mjs';
+import { importCapture } from './import-capture.mjs';
 
 const id = process.argv[2] || '0382d1e9';
 const dir = `captures/${id}`;
@@ -41,9 +43,13 @@ page.on('request', (r) => {
   hosts[h] = (hosts[h] || 0) + 1;
 });
 
-await script(page, id, `${dir}/record`);
+const result = await script(page, id, `${dir}/record`);
 await context.close(); // flushes the HAR
 await browser.close();
 
 await writeFile(`${dir}/record/hosts.json`, JSON.stringify(hosts, null, 2));
+await writeFile(`${dir}/record/result.json`, JSON.stringify({ ...result, hosts, blocked, pageErrors }, null, 2));
 console.log('Recorded', id, 'requests by host:', hosts, 'blocked:', blocked, 'pageErrors:', pageErrors);
+
+// Add this capture to the catalog. The replay result is added by replay.mjs.
+console.log('Catalog:', await importCapture(openDb(), id, { withReplay: false }));
