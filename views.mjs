@@ -3,7 +3,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { cardData } from './card-data.mjs';
 import { labelKey } from './clickpoints.mjs';
-import { extractMechanics } from './mechanics.mjs';
+import { extractMechanics, EVENT_CAUSE, eventRank } from './mechanics.mjs';
 
 // ---------- helpers ----------
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -611,12 +611,22 @@ function interactionsCard(mech) {
       <div class="small text-secondary">${esc(cs.length > 1 ? c.detail.split(',').slice(1).join(',').trim() || c.detail : c.detail)}${names ? `<div class="text-truncate-2" title="${esc(names)}">${esc(names)}</div>` : ''}</div></div></div>`;
   }).join('');
   const user = mech.actions.filter((a) => a.user && !a.leaves);
-  const auto = mech.actions.filter((a) => !a.user && !a.leaves);
+  const events = mech.actions.filter((a) => !a.user && !a.leaves).sort((a, b) => eventRank(a.trigger) - eventRank(b.trigger));
   const galleries = mech.components.filter((c) => c.kind === 'gallery' && c.clazz !== 'Transitions');
   const row = (a) => {
     const attrs = a.gallery ? `data-gallery="${esc(a.gallery.id)}" data-index="${a.gallery.index}"` : '';
     return `<tr data-cp="${esc(a.id)}" data-trigger="${esc(a.trigger)}" ${attrs} title="Click to run it in the preview">
       <td class="text-nowrap"><span class="fw-medium"><i class="ti ti-player-play cp-run me-1"></i>${esc(a.when)}</span><div class="small text-secondary">${esc(a.name)}${a.where && a.where !== a.name ? ` · ${esc(a.where)}` : ''}</div></td>
+      <td>${esc(a.does.join('; '))}${a.labels.length ? `<div class="small text-secondary">Reports ${esc(a.labels.join(', '))}</div>` : ''}</td></tr>`;
+  };
+  // An event row. A card coming into view can be set off from here by moving
+  // the gallery to that card; other events wait for the creative.
+  const eventRow = (a) => {
+    const run = a.gallery ? ` data-cp="${esc(a.id)}" data-trigger="${esc(a.trigger)}" data-gallery="${esc(a.gallery.id)}" data-index="${a.gallery.index}" title="Click to bring this card into view in the preview"` : '';
+    return `<tr${run}>
+      <td class="text-nowrap"><span class="fw-medium">${a.gallery ? '<i class="ti ti-player-play cp-run me-1"></i>' : '<i class="ti ti-bolt me-1 text-secondary" style="font-size:.8em"></i>'}${esc(a.when)}</span>
+        <div class="small text-secondary">${esc(a.name)}${a.where && a.where !== a.name ? ` · ${esc(a.where)}` : ''}</div>
+        ${EVENT_CAUSE[a.trigger] ? `<div class="small text-secondary">${esc(EVENT_CAUSE[a.trigger])}</div>` : ''}</td>
       <td>${esc(a.does.join('; '))}${a.labels.length ? `<div class="small text-secondary">Reports ${esc(a.labels.join(', '))}</div>` : ''}</td></tr>`;
   };
   // Swipe rows for each gallery: next card, then the per-card rows below.
@@ -629,7 +639,9 @@ function interactionsCard(mech) {
     ${user.length || swipeRows ? `<div class="px-3 pt-2 pb-1 subheader">Viewer actions <span class="text-secondary text-lowercase fw-normal" style="letter-spacing:0">· click one to run it in the preview</span></div>
       <div class="table-responsive"><table class="table table-sm table-vcenter card-table"><thead><tr><th>When</th><th>What it does</th></tr></thead>
       <tbody>${swipeRows}${user.map(row).join('')}</tbody></table></div>` : ''}
-    ${auto.length ? `<div class="card-body pt-3"><div class="subheader mb-1">Happens on its own</div>${auto.map((a) => `<div class="small py-1"><span class="fw-medium">${esc(a.when)}</span> <span class="text-secondary">(${esc(a.name)})</span>: ${esc(a.does.join('; '))}</div>`).join('')}</div>` : ''}
+    ${events.length ? `<div class="px-3 pt-3 pb-1 subheader">Events <span class="text-secondary text-lowercase fw-normal" style="letter-spacing:0">· what the creative does in response; not something the viewer does</span></div>
+      <div class="table-responsive"><table class="table table-sm table-vcenter card-table"><thead><tr><th>Event</th><th>What it does</th></tr></thead>
+      <tbody>${events.map(eventRow).join('')}</tbody></table></div>` : ''}
   </div>`;
 }
 

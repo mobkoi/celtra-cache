@@ -28,8 +28,21 @@ const TRIGGERS = {
   sceneComplete: 'Animation ends', timer: 'After a delay', countdownComplete: 'Countdown ends', firstAppear: 'Screen appears the first time',
   scroll: 'Page scrolls', scrollTo: 'Page scrolls to a point',
 };
-// Triggers a viewer sets off. The rest happen on their own.
-const USER = new Set(['tap', 'doubleTap', 'longPress', 'swipe', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'drag', 'dragEnd', 'shake', 'tilt', 'itemFocus']);
+// Triggers that are something the viewer does. Everything else is an event the
+// creative reacts to: a card coming into view (after a swipe, or by itself), a
+// video ending, a screen appearing, the ad scrolling into view.
+const USER = new Set(['tap', 'doubleTap', 'longPress', 'swipe', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'drag', 'dragEnd', 'shake', 'tilt']);
+// What usually sets an event off, shown under it.
+export const EVENT_CAUSE = {
+  itemFocus: 'after a swipe, or when the gallery moves on by itself',
+  appear: 'when the screen is shown', beforeAppear: 'just before the screen is shown', firstAppear: 'the first time the screen is shown',
+  enterView: 'when the viewer scrolls the ad into view', exitView: 'when the viewer scrolls past the ad', scroll: 'as the page scrolls', scrollTo: 'as the page scrolls',
+  videoComplete: 'when the video finishes', videoPause: 'when the video pauses', videoPlay: 'when the video starts', videoCuepoint: 'at a set point in the video',
+  sceneComplete: 'when an animation finishes', timer: 'after a delay', countdownComplete: 'when the countdown reaches zero',
+};
+// The order events are listed in: what happens first in a viewing.
+const EVENT_ORDER = ['beforeAppear', 'firstAppear', 'appear', 'enterView', 'scroll', 'scrollTo', 'itemFocus', 'videoPlay', 'videoCuepoint', 'videoPause', 'videoComplete', 'sceneComplete', 'timer', 'countdownComplete', 'exitView'];
+export const eventRank = (t) => { const i = EVENT_ORDER.indexOf(t); return i < 0 ? EVENT_ORDER.length : i; };
 
 export const triggerLabel = (t) => TRIGGERS[t] || String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
 
