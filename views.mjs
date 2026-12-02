@@ -259,7 +259,7 @@ export function creativesView(db, u) {
   const f = {
     q: (u.searchParams.get('q') || '').trim(), type: u.searchParams.get('type') || '', format: u.searchParams.get('format') || '',
     kpi: u.searchParams.get('kpi') || '', sector: u.searchParams.get('sector') || '', state: u.searchParams.get('state') || '',
-    archived: u.searchParams.get('archived') || '', vertical: u.searchParams.get('vertical') || '', feature: u.searchParams.get('feature') || '',
+    archived: u.searchParams.get('archived') || '', vertical: u.searchParams.get('vertical') || '', vtype: u.searchParams.get('vtype') || '', feature: u.searchParams.get('feature') || '',
     occasion: u.searchParams.get('occasion') || '', tier: u.searchParams.get('tier') || '', audience: u.searchParams.get('audience') || '',
     sensitive: u.searchParams.get('sensitive') || '', video: u.searchParams.get('video') || '',
   };
@@ -276,7 +276,7 @@ export function creativesView(db, u) {
       if (f[key] && skip !== key) { w.push(`EXISTS (SELECT 1 FROM json_each(COALESCE(${list}, '[]')) WHERE value = @${key})`); p[key] = f[key]; }
     }
     for (const [key, col] of [['type', 'k.creative_type'], ['format', 'k.format'], ['kpi', 'k.kpi'], ['sector', 'c.sector'],
-      ['vertical', 't.vertical'], ['tier', 't.market_tier'], ['audience', 't.audience'], ['video', 't.video']]) {
+      ['vertical', VGROUP], ['vtype', VTYPE], ['tier', 't.market_tier'], ['audience', 't.audience'], ['video', 't.video']]) {
       if (f[key] && skip !== key) { if (f[key] === '(none)') w.push(`${col} IS NULL`); else { w.push(`${col} = @${key}`); p[key] = f[key]; } }
     }
     if (f.state && skip !== 'state') w.push(f.state === 'synced' ? OK : `NOT ${OK}`);
@@ -314,7 +314,9 @@ export function creativesView(db, u) {
   </div>`;
   const SENSITIVE_LABEL = { gambling: 'Gambling', alcohol: 'Alcohol', tobacco_or_vaping: 'Tobacco or vaping', pharma_or_health_claims: 'Pharma or health claims', financial_trading_or_crypto: 'Trading or crypto', adult: 'Adult', political: 'Political' };
   const aiFacetList = [
-    facet('Vertical', 'vertical', tagged(count('t.vertical', 'vertical')), f.vertical, base, { scroll: true }),
+    facet('Vertical', 'vertical', tagged(count(VGROUP, 'vertical')).filter((x) => x.v !== 'Unknown').map((x) => ({ ...x, label: human(x.v) })), f.vertical, { ...base, vtype: '' }, { scroll: true }),
+    // The part after the dash (e.g. Men in Watches-Men) once a vertical is chosen.
+    f.vertical ? facet(`Within ${human(f.vertical)}`, 'vtype', tagged(count(VTYPE, 'vtype')).map((x) => ({ ...x, label: human(x.v) })), f.vtype, base) : '',
     facet('Feature', 'feature', countList('t.features', 'feature'), f.feature, base, { scroll: true }),
     facet('Occasion', 'occasion', countList('t.occasions', 'occasion'), f.occasion, base),
     facet('Market tier', 'tier', tagged(count('t.market_tier', 'tier')), f.tier, base),
@@ -341,7 +343,7 @@ export function creativesView(db, u) {
     <div class="col-md-4 col-lg-3"><form data-live method="get" action="/creatives" class="sticky-top" style="top:1rem">
       <div class="mb-3"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
         <input type="search" name="q" value="${esc(f.q)}" class="form-control" placeholder="e.g. gold bracelet, sneakers, quiz" aria-label="Search creatives" autofocus></div></div>
-      ${['type', 'format', 'kpi', 'sector', 'state', 'archived', 'vertical', 'feature', 'occasion', 'tier', 'audience', 'sensitive', 'video'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
+      ${['type', 'format', 'kpi', 'sector', 'state', 'archived', 'vertical', 'vtype', 'feature', 'occasion', 'tier', 'audience', 'sensitive', 'video'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
       ${facets}
     </form></div>
     <div class="col-md-8 col-lg-9">${results}</div>
@@ -473,6 +475,20 @@ export function creativeView(db, id, replay) {
   return layout({ title: m.name, active: 'creatives', body });
 }
 
+// Verticals are stored as the CRM writes them, "Group-Type" (e.g. Watches-Men),
+// so they still match the CRM and the Looker dashboard. The app splits them into
+// a vertical (Watches) and a type within it (Men) for filtering.
+const VGROUP = "CASE WHEN instr(t.vertical, '-') > 0 THEN substr(t.vertical, 1, instr(t.vertical, '-') - 1) ELSE t.vertical END";
+const VTYPE = "CASE WHEN instr(t.vertical, '-') > 0 THEN substr(t.vertical, instr(t.vertical, '-') + 1) END";
+const human = (s) => String(s).replace(/&/g, ' & ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\s+/g, ' ')
+  .replace('Film TV', 'Film & TV').replace('Computers Laptops', 'Computers & Laptops').replace(/^FMCG$/, 'FMCG').trim();
+function verticalChips(v) {
+  const [group, type] = v.split(/-(.*)/s);
+  const groupChip = `<a class="badge bg-purple-lt" href="/creatives${esc(qs({ vertical: group }))}">${esc(human(group))}</a>`;
+  if (!type || /^(Other|Mixed)$/.test(type)) return groupChip;
+  return `${groupChip}<a class="badge bg-purple-lt" href="/creatives${esc(qs({ vertical: group, vtype: type }))}">${esc(human(type))}</a>`;
+}
+
 // AI content tags for one creative. Each filterable tag links to the Creatives
 // search with that filter, so a tag doubles as "find more like this".
 const SENSITIVE_LABELS = { gambling: 'Gambling', alcohol: 'Alcohol', tobacco_or_vaping: 'Tobacco or vaping', pharma_or_health_claims: 'Pharma or health claims', financial_trading_or_crypto: 'Trading or crypto', adult: 'Adult', political: 'Political' };
@@ -488,11 +504,11 @@ function contentCard(r) {
     <div class="card-body">
       <p class="mb-3">${esc(t.summary)}</p>
       <div class="d-flex flex-wrap gap-1 mb-3">
-        ${t.vertical && t.vertical !== 'Unknown' ? link('vertical', t.vertical) : ''}
+        ${t.vertical && t.vertical !== 'Unknown' ? verticalChips(t.vertical) : ''}
         ${(t.features || []).map((x) => link('feature', x, 'bg-indigo-lt')).join('')}
         ${(t.occasions || []).map((x) => link('occasion', x, 'bg-orange-lt')).join('')}
         ${t.market_tier && t.market_tier !== 'Unknown' ? link('tier', t.market_tier, 'bg-azure-lt') : ''}
-        ${t.audience && t.audience !== 'Unknown' ? link('audience', t.audience, 'bg-teal-lt') : ''}
+        ${t.audience && t.audience !== 'Unknown' && t.audience !== String(t.vertical || '').split('-')[1] ? link('audience', t.audience, 'bg-teal-lt') : ''}
         ${t.video && t.video !== 'None' ? link('video', t.video, 'bg-pink-lt') : ''}
       </div>
       <div class="datagrid">
