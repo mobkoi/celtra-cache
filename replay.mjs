@@ -4,7 +4,7 @@
 // Usage: node replay.mjs <creativeId>
 import { chromium, devices } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { script, pressAndHold } from './session.mjs';
+import { script, pressAndHold, launchOptions } from './session.mjs';
 
 const id = process.argv[2] || '0382d1e9';
 const dir = `captures/${id}`;
@@ -22,8 +22,10 @@ for (const e of har.log.entries) {
   if (!byPath.has(noQuery(e.request.url))) byPath.set(noQuery(e.request.url), e);
 }
 
+const opts = launchOptions();
 const browser = await chromium.launch({
-  args: ['--host-resolver-rules=MAP * ~NOTFOUND'],
+  ...opts,
+  args: [...opts.args, '--host-resolver-rules=MAP * ~NOTFOUND'],
 });
 const context = await browser.newContext({ ...devices['iPhone 13'] });
 

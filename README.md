@@ -45,10 +45,27 @@ The Bulgari creative replays fully offline, including interactions that were nev
 - **Unrecorded interactions:** the two hotspots the recording never touched also work offline. Each opens its product card ("Serpenti Viper Ring", "Bvlgari Tubogas Bracelet"). The creative loads all four product images up front, so they were already in the HAR.
 - **Tracking:** no calls to `track.celtra.com` were made, because the preview has `purpose=preview` set. Replays create no events.
 
+### Second creative: Grand Seiko - Winter Dials - MISCRL - Tabs (`c57f6d45`)
+
+An interscroller with a hero video and a swipeable carousel. It also replays offline, video included.
+
+- **Session:** tap play, let the video run, then swipe three times. The first swipe opens a product panel and the second a grid of four watches.
+- **Capture:** 38 requests, 4.3 MB. It includes the 1.4 MB hero video, captured in full. It also includes two of Mobkoi's own scripts from outside Celtra: `static.mobkoi.com/scripts/celtra/mobkoi-celtra-video.es.js` and `storage.googleapis.com/mobkoi-formats/celtra/mobkoi-celtra-scroll.umd.js`.
+- **Replay:** all 38 requests were served from the HAR, with nothing missing. 5 of 9 screenshots are byte-identical. The others differ only in the video frame shown at that moment.
+- **Page error:** `instructionScene.stopSceneAction is not a function` appears in replay and also online, so it is a bug in the creative, not caused by the replay.
+- **Video:** the creative has three videos. Only the hero video was ever requested in this session.
+
+What it changed in the tooling:
+
+- **Installed Chrome:** both scripts now run in installed Google Chrome, with autoplay allowed. Playwright's bundled Chromium cannot play H.264 video.
+- **Popups and tracking:** recording now closes popups and blocks tracking hosts. An early swipe registered as a tap, and opened the click-through to mobkoi.com in a popup. That popup made 145 requests, including Google Analytics and one `track.celtra.com` click event.
+- **Swipes:** sessions support swipes and per-creative steps (`TAPS` in `session.mjs`), and find the ad on the page instead of using fixed positions.
+- **Other hosts:** `serve.mjs` rewrites every host in the recording, not only Celtra's.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.
-- **Other creatives:** creatives that load assets on demand will miss whatever the recording did not trigger. Video and CTV ads are the likeliest case. A fallback would be to also download every file hash in the compiled bundle.
+- **Unrecorded steps:** anything the session does not trigger is not captured, for example the two Grand Seiko videos never requested. Each creative needs a session that reaches all its panels, or a fallback that downloads every file hash in the compiled bundle.
 - **Viewport:** images are resized for the screen size, so a replay must use the recorded device.
 - **Fonts:** this creative used none from Typekit or Google Fonts. Licensed web fonts may not load from a copy.
 - **Licensing:** the compiled bundle contains Celtra's runtime. Check the Celtra contract before using copies after we leave.

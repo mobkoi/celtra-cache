@@ -1,5 +1,5 @@
 // Serve a recorded Celtra creative from localhost, so it can be tried in any browser.
-// Every *.celtra.com address in the recorded pages and scripts is rewritten to
+// Every *.celtra.com address, and every other host in the recording, is rewritten to
 // http://localhost:<port>/r/<host>/..., and each request is answered from the HAR.
 // Nothing is fetched from Celtra. Requests missing from the HAR get a 404 and are logged.
 // Usage: node serve.mjs <creativeId> [port]
@@ -21,10 +21,14 @@ for (const e of har.log.entries) {
   if (!byPath.has(key)) byPath.set(key, e);
 }
 
-// Point every Celtra host at this server, in plain and JSON-escaped form.
-// "https://host" becomes "http://localhost/r/host"; a bare "//host" (the page
-// often adds location.protocol itself) becomes "//localhost/r/host".
-const host = '([a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.celtra\\.com)';
+// Point every Celtra host, and every other host the recording used (for example
+// Mobkoi's own scripts on static.mobkoi.com), at this server, in plain and
+// JSON-escaped form. "https://host" becomes "http://localhost/r/host"; a bare
+// "//host" (the page often adds location.protocol itself) becomes "//localhost/r/host".
+const recordedHosts = [...new Set([...exact.keys()].map((k) => k.split('/')[0]))]
+  .filter((h) => !h.endsWith('celtra.com'))
+  .map((h) => h.replace(/\./g, '\\.'));
+const host = `([a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.celtra\\.com${recordedHosts.map((h) => `|${h}`).join('')})`;
 const rewrite = (text) =>
   text
     .replace(new RegExp(`(https?:)?//${host}`, 'gi'), (_, proto, h) => `${proto ? 'http:' : ''}${local}${h}`)
