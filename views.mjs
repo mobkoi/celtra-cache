@@ -261,8 +261,10 @@ export function creativesView(db, u) {
     kpi: u.searchParams.get('kpi') || '', sector: u.searchParams.get('sector') || '', state: u.searchParams.get('state') || '',
     archived: u.searchParams.get('archived') || '', vertical: u.searchParams.get('vertical') || '', vtype: u.searchParams.get('vtype') || '', feature: u.searchParams.get('feature') || '',
     occasion: u.searchParams.get('occasion') || '', tier: u.searchParams.get('tier') || '', audience: u.searchParams.get('audience') || '',
-    sensitive: u.searchParams.get('sensitive') || '', video: u.searchParams.get('video') || '',
+    sensitive: u.searchParams.get('sensitive') || '', video: u.searchParams.get('video') || '', hasvideo: u.searchParams.get('hasvideo') || '',
   };
+  // From Celtra's file list, so it works for every creative, tagged or not.
+  const HAS_VIDEO = `EXISTS (SELECT 1 FROM files fv WHERE fv.creative_id = k.id AND fv.type = 'video')`;
   const page = Math.max(1, Number(u.searchParams.get('page') || 1));
   const per = 24;
   const OK = `EXISTS (SELECT 1 FROM captures x WHERE x.creative_id = k.id AND x.id = (SELECT MAX(id) FROM captures WHERE creative_id = k.id) AND x.status = 'replay_ok')`;
@@ -280,6 +282,7 @@ export function creativesView(db, u) {
       if (f[key] && skip !== key) { if (f[key] === '(none)') w.push(`${col} IS NULL`); else { w.push(`${col} = @${key}`); p[key] = f[key]; } }
     }
     if (f.state && skip !== 'state') w.push(f.state === 'synced' ? OK : `NOT ${OK}`);
+    if (f.hasvideo && skip !== 'hasvideo') w.push(f.hasvideo === 'yes' ? HAS_VIDEO : `NOT ${HAS_VIDEO}`);
     if (skip !== 'archived') w.push(f.archived === 'yes' ? 'k.is_archived = 1' : f.archived === 'all' ? '1=1' : 'COALESCE(k.is_archived, 0) = 0');
     return { where: w.length ? `WHERE ${w.join(' AND ')}` : '', p };
   };
@@ -290,7 +293,7 @@ export function creativesView(db, u) {
   const tagged = (rows) => rows.filter((x) => x.v !== '(none)');
   const { where, p } = conds();
   const total = db.prepare(`SELECT COUNT(*) n ${FROM} ${where}`).get(p).n;
-  const rows = db.prepare(`SELECT k.*, c.name campaign_name, c.sector, ${OK} preview_ok, t.subcategory ai_subcategory, t.market_tier ai_tier,
+  const rows = db.prepare(`SELECT k.*, c.name campaign_name, c.sector, ${OK} preview_ok, ${HAS_VIDEO} has_video, t.subcategory ai_subcategory, t.market_tier ai_tier,
       (SELECT COUNT(*) FROM files fl WHERE fl.creative_id = k.id) file_n ${FROM} ${where}
     ORDER BY preview_ok DESC, k.modified_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`).all(p);
   const base = { ...f };
@@ -306,7 +309,7 @@ export function creativesView(db, u) {
           <div class="fw-medium text-truncate-2" title="${esc(k.name)}">${esc(k.name)}</div>
           <div class="small text-secondary text-truncate" title="${esc(k.campaign_name)}">${esc(k.campaign_name || '')}</div>
           ${k.ai_subcategory ? `<div class="small"><i class="ti ti-sparkles text-purple me-1" title="AI tag"></i>${esc(k.ai_subcategory)}${k.ai_tier && k.ai_tier !== 'Unknown' ? ` · ${esc(k.ai_tier)}` : ''}</div>` : ''}
-          <div class="d-flex flex-wrap gap-1 mt-1">${k.creative_type ? `<span class="badge bg-indigo-lt">${esc(k.creative_type)}</span>` : '<span class="badge bg-yellow-lt">Untagged</span>'}${k.format ? `<span class="badge bg-secondary-lt">${esc(k.format)}</span>` : ''}${k.kpi ? `<span class="badge bg-teal-lt">${esc(k.kpi)}</span>` : ''}${k.is_archived ? '<span class="badge bg-secondary-lt">Archived</span>' : ''}</div>
+          <div class="d-flex flex-wrap gap-1 mt-1">${k.creative_type ? `<span class="badge bg-indigo-lt">${esc(k.creative_type)}</span>` : '<span class="badge bg-yellow-lt">Untagged</span>'}${k.format ? `<span class="badge bg-secondary-lt">${esc(k.format)}</span>` : ''}${k.kpi ? `<span class="badge bg-teal-lt">${esc(k.kpi)}</span>` : ''}${k.has_video ? '<span class="badge bg-pink-lt"><i class="ti ti-player-play me-1"></i>Video</span>' : ''}${k.is_archived ? '<span class="badge bg-secondary-lt">Archived</span>' : ''}</div>
           <div class="mt-auto pt-2">${previewBadge(k.preview_ok)}</div>
         </div></a></div>`).join('') || `<div class="col-12"><div class="empty"><div class="empty-icon"><i class="ti ti-search"></i></div><p class="empty-title">No creatives match</p><p class="empty-subtitle text-secondary">Creatives appear here once their campaign's details are synced.</p></div></div>`}
     </div>
@@ -329,6 +332,7 @@ export function creativesView(db, u) {
   const archived = count(`CASE WHEN COALESCE(k.is_archived, 0) = 1 THEN 'yes' ELSE 'no' END`, 'archived').map((x) => ({ v: x.v === 'yes' ? 'yes' : '', n: x.n, label: x.v === 'yes' ? 'Archived' : 'Live' }));
   const facets = `<div id="facets">
       ${facet('Preview', 'state', states, f.state, base)}
+      ${facet('Video', 'hasvideo', count(`CASE WHEN ${HAS_VIDEO} THEN 'yes' ELSE 'no' END`, 'hasvideo').map((x) => ({ ...x, label: x.v === 'yes' ? 'Has video' : 'No video' })), f.hasvideo, base)}
       ${facet('Creative type', 'type', count('k.creative_type', 'type'), f.type, base, { scroll: true })}
       ${facet('Format', 'format', count('k.format', 'format'), f.format, base)}
       ${facet('KPI', 'kpi', count('k.kpi', 'kpi'), f.kpi, base)}
@@ -343,7 +347,7 @@ export function creativesView(db, u) {
     <div class="col-md-4 col-lg-3"><form data-live method="get" action="/creatives" class="sticky-top" style="top:1rem">
       <div class="mb-3"><div class="input-icon"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
         <input type="search" name="q" value="${esc(f.q)}" class="form-control" placeholder="e.g. gold bracelet, sneakers, quiz" aria-label="Search creatives" autofocus></div></div>
-      ${['type', 'format', 'kpi', 'sector', 'state', 'archived', 'vertical', 'vtype', 'feature', 'occasion', 'tier', 'audience', 'sensitive', 'video'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
+      ${['type', 'format', 'kpi', 'sector', 'state', 'archived', 'vertical', 'vtype', 'feature', 'occasion', 'tier', 'audience', 'sensitive', 'video', 'hasvideo'].map((k) => f[k] ? `<input type="hidden" name="${k}" value="${esc(f[k])}">` : '').join('')}
       ${facets}
     </form></div>
     <div class="col-md-8 col-lg-9">${results}</div>
@@ -447,6 +451,20 @@ export function creativeView(db, id, replay) {
   const tagRow = db.prepare('SELECT * FROM content_tags WHERE creative_id = ?').get(id);
   const content = tagRow ? contentCard(tagRow) : '';
 
+  // The creative's video files, playable from the saved copy.
+  const videoFiles = files.filter((f) => f.type === 'video' || /\.(mp4|mov|webm|m4v)$/i.test(f.name));
+  const videos = videoFiles.length ? `<div class="card mb-3" id="videos"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-player-play me-1"></i>Videos</h3>
+      <div class="card-subtitle">${videoFiles.filter((f) => byName.has(f.name)).length} of ${videoFiles.length} saved, original files</div></div></div>
+    <div class="card-body"><div class="row g-3">${videoFiles.map((f) => {
+      const a = byName.get(f.name);
+      const meta = [f.width ? `${f.width}×${f.height}` : '', f.duration ? `${Number(f.duration).toFixed(1)} s` : '', mb(f.size)].filter(Boolean).join(' · ');
+      return `<div class="col-sm-6"><div class="border rounded overflow-hidden h-100 d-flex flex-column">
+        ${a ? `<video controls playsinline preload="metadata" src="${esc(a.url)}" style="width:100%;max-height:420px;background:#000;display:block"></video>`
+          : '<div class="awaiting" style="aspect-ratio:16/9"><i class="ti ti-hourglass"></i><span>Not saved yet</span></div>'}
+        <div class="p-2 small"><div class="text-break fw-medium">${esc(f.name)}</div><div class="text-secondary">${esc(meta)}${a ? ` · <a href="${esc(a.url)}" target="_blank" download>Download</a>` : ''}</div></div>
+      </div></div>`;
+    }).join('')}</div></div></div>` : '';
+
   const body = `${pageHeader({
     pretitle: `<a href="/">Campaigns</a>${camp.id ? ` / <a href="/campaigns/${esc(camp.id)}">${esc(camp.name)}</a>` : ''}`,
     title: esc(m.name), sub: `${previewBadge(ok)}${m.isArchived ? ' <span class="badge bg-secondary-lt">Archived</span>' : ''}`,
@@ -457,6 +475,7 @@ export function creativeView(db, id, replay) {
         <div class="datagrid">${facts.map(([k, v]) => `<div class="datagrid-item"><div class="datagrid-title">${esc(k)}</div><div class="datagrid-content">${v}</div></div>`).join('')}</div>
         ${(m.destinations || []).length ? `<div class="subheader mt-4 mb-1">Click-through</div>${m.destinations.map((d) => `<div class="small text-break">${esc(d)}</div>`).join('')}` : ''}
       </div></div>
+      ${videos}
       ${content}
       <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}</div></div></div>
         <div class="table-assets"><table class="table table-vcenter card-table table-sm">

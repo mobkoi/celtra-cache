@@ -76,7 +76,19 @@ export async function loadReplay(id, base) {
       if (/html/.test(content.mimeType)) text = text.replace(/<head[^>]*>/i, (m) => `${m}<script src="${SHIM_PATH}"></script>`);
       body = Buffer.from(text);
     }
-    res.writeHead(200, { 'content-type': content.mimeType || 'application/octet-stream', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
+    const headers = { 'content-type': content.mimeType || 'application/octet-stream', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
+    // Byte ranges, so video players can seek within a saved file.
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    if (range && body.length) {
+      let start = range[1] === '' ? body.length - Number(range[2]) : Number(range[1]);
+      let end = range[1] !== '' && range[2] !== '' ? Number(range[2]) : body.length - 1;
+      start = Math.max(0, start);
+      end = Math.min(end, body.length - 1);
+      if (start > end) { res.writeHead(416, { 'content-range': `bytes */${body.length}`, 'access-control-allow-origin': '*' }); return res.end(); }
+      res.writeHead(206, { ...headers, 'content-range': `bytes ${start}-${end}/${body.length}`, 'content-length': end - start + 1 });
+      return res.end(body.subarray(start, end + 1));
+    }
+    res.writeHead(200, { ...headers, 'content-length': body.length });
     res.end(body);
   }
 
