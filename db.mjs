@@ -41,6 +41,11 @@ function migrate(db) {
 
 function createLaterTables(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS creative_units (
+      creative_id   TEXT PRIMARY KEY REFERENCES creatives(id),
+      units         TEXT NOT NULL,
+      fetched_at    TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS placements (
       id            TEXT PRIMARY KEY,
       campaign_id   TEXT REFERENCES campaigns(id),

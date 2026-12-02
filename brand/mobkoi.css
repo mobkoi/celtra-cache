@@ -104,3 +104,6 @@ a.badge:hover{filter:brightness(.96)}
 .page-link{border-radius:999px!important;color:var(--tblr-body-color)}
 .mk-stat-icon{background:var(--tblr-bg-surface-secondary);color:var(--tblr-body-color);border-radius:999px}
 .mk-stat{font-size:1.5rem;line-height:1.15;font-weight:600;letter-spacing:1px;font-variant-numeric:tabular-nums;color:var(--tblr-heading-color)}
+.mk-theme{width:34px;height:34px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.mk-theme .ti{font-size:1.05rem}
+[data-bs-theme=dark] .mk-if-light,[data-bs-theme=light] .mk-if-dark{display:none}

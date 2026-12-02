@@ -242,17 +242,21 @@
       layer?.querySelectorAll('.hs').forEach((b) => b.remove());
       if (!raf) raf = requestAnimationFrame(draw);
     } else if (e.data.type === 'rp-hotspots-focus') focus = e.data.id ?? null;
-    else if (e.data.type === 'rp-hotspots-run') run(e.data.id, e.data.trigger || 'tap');
+    else if (e.data.type === 'rp-hotspots-run') run(e.data.id, e.data.trigger || 'tap', e.data.gallery, e.data.index);
   });
 
   // Run a click point the way a viewer would set it off: Celtra's own object
   // fires its trigger (tap, gallery item focus, ...) and runs its actions.
   // Click-throughs and trackers are caught by the patches above, as usual.
-  const run = (id, trigger) => {
+  // A gallery row swipes the gallery itself (next card, or straight to a card),
+  // so its own item-in-view triggers fire as they would for a viewer.
+  const run = (id, trigger, galleryId, itemIndex) => {
     const reply = (ok, note) => { try { parent.postMessage({ type: 'rp-run-result', id, ok, note }, '*'); } catch {} };
-    const el = findEl(id);
+    const gEl = galleryId != null ? findEl(galleryId) : null;
+    const el = gEl || findEl(id);
     const obj = el && el.behavior;
-    if (!obj || typeof obj.fireTriggers !== 'function') return reply(false, 'The ad has not loaded this object yet. Scroll the ad into view and try again.');
+    const isGallery = gEl && obj && typeof obj.goToItem === 'function';
+    if (!obj || (!isGallery && typeof obj.fireTriggers !== 'function')) return reply(false, 'The ad has not loaded this part yet. Scroll the ad into view, or open the section it sits in, and try again.');
     // Bring the ad into view first, so the result can be seen.
     if (!place(el)) {
       let w = el.ownerDocument.defaultView, fe = null;
@@ -261,7 +265,13 @@
     }
     focus = id;
     setTimeout(() => {
-      try { obj.fireTriggers(trigger); reply(true); }
+      try {
+        if (isGallery) {
+          if (itemIndex === 'next' || itemIndex == null) obj.nextItem();
+          else obj.goToItem(Number(itemIndex));
+        } else obj.fireTriggers(trigger);
+        reply(true, !place(el) ? 'It ran, but this part is not on screen. It may sit in a section or screen that is closed.' : '');
+      }
       catch (err) { reply(false, String(err && err.message || err).slice(0, 140)); }
       setTimeout(() => { if (String(focus) === String(id)) focus = null; }, 1500);
     }, place(el) ? 0 : 400);

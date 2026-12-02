@@ -128,6 +128,8 @@ export class Celtra {
       VALUES (@creative_id, @object_local_id, @object_name, @object_clazz, @trigger, @kind, @label, @url, @actions,
       @screen, @parent, @left, @top, @width, @height, @hidden_initially, @fetched_at)`);
     db.transaction(() => {
+      // The whole object tree, so interactions can be re-read without asking Celtra again.
+      db.prepare('INSERT OR REPLACE INTO creative_units (creative_id, units, fetched_at) VALUES (?, ?, ?)').run(id, JSON.stringify(c.units), at);
       db.prepare('DELETE FROM click_points WHERE creative_id = ?').run(id);
       for (const r of rows) ins.run({ ...r, creative_id: id, fetched_at: at });
     })();

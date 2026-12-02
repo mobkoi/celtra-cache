@@ -1,8 +1,9 @@
 // Pages of the catalog app, built on Tabler (served locally from node_modules,
 // so the app works offline). Nothing here loads anything from Celtra.
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { cardData } from './card-data.mjs';
 import { labelKey } from './clickpoints.mjs';
+import { extractMechanics } from './mechanics.mjs';
 
 // ---------- helpers ----------
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,16 +29,19 @@ const previewBadge = (ok) => (ok
   ? '<span class="badge bg-green-lt"><i class="ti ti-circle-check me-1"></i>Synced</span>'
   : '<span class="badge bg-secondary-lt">Not synced</span> <span class="badge bg-yellow-lt">Awaiting preview</span>');
 
+// The brand stylesheet is cached for a day; its change time in the URL makes edits show at once.
+const BRAND_V = Math.round(statSync(new URL('./brand/mobkoi.css', import.meta.url)).mtimeMs);
+
 // ---------- layout ----------
 export function layout({ title, active = '', q = '', body, extraHead = '' }) {
   const nav = (href, key, icon, label) => `<li class="nav-item${active === key ? ' active' : ''}"><a class="nav-link" href="${href}"><span class="nav-link-icon"><i class="ti ti-${icon}"></i></span><span class="nav-link-title">${label}</span></a></li>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title>
-<script>document.documentElement.setAttribute('data-bs-theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');</script>
+<script>(() => { let t = null; try { t = localStorage.getItem('theme'); } catch {} document.documentElement.setAttribute('data-bs-theme', t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')); })();</script>
 <link rel="stylesheet" href="/vendor/tabler/css/tabler.min.css">
 <link rel="stylesheet" href="/vendor/icons/tabler-icons.min.css">
 <link rel="stylesheet" href="/vendor/inter/index.css">
-<link rel="stylesheet" href="/vendor/brand/mobkoi.css">
+<link rel="stylesheet" href="/vendor/brand/mobkoi.css?v=${BRAND_V}">
 <style>
 .awaiting{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--tblr-secondary);background:var(--tblr-bg-surface-secondary);width:100%;height:100%;font-size:.75rem}
 .awaiting .ti{font-size:1.4rem;opacity:.7}
@@ -77,7 +81,8 @@ tr[data-cp]{cursor:pointer}.cp-run{opacity:.35;font-size:.8em}tr[data-cp]:hover 
     <div class="container-xl">
       <a href="/" class="navbar-brand mk-brand pe-4" aria-label="Mobkoi Celtra archive"><img class="mk-logo-light" src="/vendor/brand/mobkoi-wordmark.svg" alt="Mobkoi"><img class="mk-logo-dark" src="/vendor/brand/mobkoi-wordmark-white.svg" alt=""><span class="mk-app">Celtra archive</span></a>
       <ul class="navbar-nav">${nav('/', 'campaigns', 'building-store', 'Campaigns')}${nav('/creatives', 'creatives', 'layout-grid', 'Creatives')}${nav('/discovery', 'discovery', 'refresh', 'Discovery')}</ul>
-      <form class="ms-auto d-none d-md-flex" action="/creatives" method="get" role="search" style="min-width:320px">
+      <button type="button" class="btn btn-sm mk-theme ms-auto order-md-last ms-md-2" id="theme-toggle" title="Switch light or dark" aria-label="Switch light or dark theme"><i class="ti ti-sun mk-if-dark"></i><i class="ti ti-moon mk-if-light"></i></button>
+      <form class="ms-md-auto d-none d-md-flex" action="/creatives" method="get" role="search" style="min-width:320px">
         <div class="input-icon w-100"><span class="input-icon-addon"><i class="ti ti-search"></i></span>
           <input type="search" name="q" value="${esc(active === 'creatives' ? q : '')}" class="form-control" placeholder="Search all creatives…" aria-label="Search all creatives"></div>
       </form>
@@ -94,6 +99,12 @@ ${SCRIPTS}
 
 // Live search (debounced, swaps #results) and the Sync details buttons.
 const SCRIPTS = `<script>
+// Light or dark theme: remembered in this browser, otherwise follows the system.
+document.getElementById('theme-toggle')?.addEventListener('click', () => {
+  const next = document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-bs-theme', next);
+  try { localStorage.setItem('theme', next); } catch {}
+});
 // Click point overlay on the creative preview (drawn by the replay shim).
 (() => {
   const data = document.getElementById('cp-data'), btn = document.getElementById('cp-toggle'), pv = document.getElementById('pv');
@@ -121,11 +132,12 @@ const SCRIPTS = `<script>
     tr.addEventListener('click', (e) => {
       if (e.target.closest('a')) return;
       if (!on) btn.click();
-      const label = tr.querySelector('.fw-medium').textContent.trim();
+      const sub = tr.querySelector('.small');
+      const label = tr.querySelector('.fw-medium').textContent.trim() + (tr.closest('#interactions') && sub ? ' (' + sub.textContent.split(' · ')[0].trim() + ')' : '');
       status.className = 'small text-center mt-2 text-secondary';
       status.textContent = 'Running ' + label + '…';
       pending = label;
-      send({ type: 'rp-hotspots-run', id: tr.dataset.cp, trigger: tr.dataset.trigger });
+      send({ type: 'rp-hotspots-run', id: tr.dataset.cp, trigger: tr.dataset.trigger, gallery: tr.dataset.gallery || null, index: tr.dataset.index ?? null });
       if (innerWidth < 768) pv.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
   });
@@ -134,7 +146,7 @@ const SCRIPTS = `<script>
   addEventListener('message', (e) => {
     if (e.source !== pv.contentWindow || !e.data || e.data.type !== 'rp-run-result') return;
     status.className = 'small text-center mt-2 ' + (e.data.ok ? 'text-secondary' : 'text-danger');
-    status.textContent = e.data.ok ? 'Ran ' + pending + ' in the preview.' : e.data.note;
+    status.textContent = e.data.ok ? 'Ran ' + pending + ' in the preview.' + (e.data.note ? ' ' + e.data.note : '') : e.data.note;
   });
 })();
 (() => {
@@ -504,9 +516,19 @@ export function creativeView(db, id, replay) {
       <td>${a ? '<span class="badge bg-green-lt">Saved</span>' : '<span class="badge bg-secondary-lt">Not synced</span>'}</td></tr>`;
   }).join('');
 
-  const clicks = clickPointsCard(db, id, m.name);
+  // Interactions come from the saved object tree; without one, the click
+  // points table still lists interactions by their tracking labels.
+  const unitsRow = db.prepare('SELECT units FROM creative_units WHERE creative_id = ?').get(id);
+  let mech = null;
+  try { mech = unitsRow ? extractMechanics(JSON.parse(unitsRow.units)) : null; } catch { mech = null; }
+  const interactions = mech ? interactionsCard(mech) : '';
+  const clicks = clickPointsCard(db, id, m.name, { throughsOnly: !!mech });
   // Click points to outline on the playing preview, one per Celtra object.
-  const hotspots = [...new Map(db.prepare(`SELECT object_local_id id, kind, COALESCE(label, object_name) label FROM click_points
+  const hotspots = mech ? [...new Map([
+    ...mech.components.filter((c) => c.kind === 'gallery').map((c) => [c.id, { id: c.id, kind: 'interaction', label: `${c.name} (swipe)` }]),
+    ...mech.actions.filter((a) => a.user && !a.leaves && !a.gallery).map((a) => [a.id, { id: a.id, kind: 'interaction', label: a.name }]),
+    ...db.prepare(`SELECT object_local_id id, kind, COALESCE(label, object_name) label FROM click_points WHERE creative_id = ? AND kind = 'click-through' ORDER BY rowid`).all(id).map((p) => [p.id, p]),
+  ]).values()] : [...new Map(db.prepare(`SELECT object_local_id id, kind, COALESCE(label, object_name) label FROM click_points
     WHERE creative_id = ? AND kind IN ('click-through', 'interaction') ORDER BY kind, rowid`).all(id).map((p) => [p.id, p])).values()];
   const tagRow = db.prepare('SELECT * FROM content_tags WHERE creative_id = ?').get(id);
   const content = tagRow ? contentCard(tagRow) : '';
@@ -543,6 +565,7 @@ export function creativeView(db, id, replay) {
         ${(m.destinations || []).length ? `<div class="subheader mt-4 mb-1">Click-through</div>${m.destinations.map((d) => `<div class="small text-break">${esc(d)}</div>`).join('')}` : ''}
       </div></div>
       ${videos}
+      ${interactions}
       ${clicks}
       ${content}
       <div class="card"><div class="card-header"><div><h3 class="card-title">Assets</h3><div class="card-subtitle">${saved} of ${files.length} saved · ${mb(files.reduce((s, f) => s + (f.size || 0), 0))}${usedN || unusedN ? ` · ${usedN} used in the creative, ${unusedN} unused` : ''}</div></div></div>
@@ -567,7 +590,38 @@ export function creativeView(db, id, replay) {
 
 // Click points and interactions from the creative's Celtra object tree, with
 // clicks and views from Cube where a click point's label matches a reported one.
-function clickPointsCard(db, id, creativeName) {
+// What the creative does for the viewer: its swipeable galleries, widgets and
+// video, the actions a viewer can take (each runnable in the preview), and what
+// happens on its own. Leaving the ad is in the Click-throughs card instead.
+function interactionsCard(mech) {
+  const icon = { gallery: 'cards', 'custom-code': 'code', video: 'player-play' };
+  const parts = mech.components.map((c) => `<div class="d-flex gap-2 py-1"><i class="ti ti-${icon[c.kind]} mt-1 text-secondary"></i><div>
+      <span class="fw-medium">${esc(c.name)}</span>${c.where ? ` <span class="text-secondary small">in ${esc(c.where)}</span>` : ''}
+      <div class="small text-secondary">${esc(c.detail)}</div></div></div>`).join('');
+  const user = mech.actions.filter((a) => a.user && !a.leaves);
+  const auto = mech.actions.filter((a) => !a.user && !a.leaves);
+  const galleries = mech.components.filter((c) => c.kind === 'gallery');
+  const row = (a) => {
+    const attrs = a.gallery ? `data-gallery="${esc(a.gallery.id)}" data-index="${a.gallery.index}"` : '';
+    return `<tr data-cp="${esc(a.id)}" data-trigger="${esc(a.trigger)}" ${attrs} title="Click to run it in the preview">
+      <td class="text-nowrap"><span class="fw-medium"><i class="ti ti-player-play cp-run me-1"></i>${esc(a.when)}</span><div class="small text-secondary">${esc(a.name)}${a.where && a.where !== a.name ? ` · ${esc(a.where)}` : ''}</div></td>
+      <td>${esc(a.does.join('; '))}${a.labels.length ? `<div class="small text-secondary">Reports ${esc(a.labels.join(', '))}</div>` : ''}</td></tr>`;
+  };
+  // Swipe rows for each gallery: next card, then the per-card rows below.
+  const swipeRows = galleries.map((g) => `<tr data-cp="${esc(g.id)}" data-trigger="swipe" data-gallery="${esc(g.id)}" data-index="next" title="Click to swipe it in the preview">
+      <td class="text-nowrap"><span class="fw-medium"><i class="ti ti-player-play cp-run me-1"></i>Swipe</span><div class="small text-secondary">${esc(g.name)}${g.where ? ` · ${esc(g.where)}` : ''}</div></td>
+      <td>next card of ${g.items.length}</td></tr>`).join('');
+  return `<div class="card mb-3" id="interactions"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-hand-finger me-1"></i>Interactions</h3>
+      <div class="card-subtitle">What the creative does for the viewer, from its Celtra object tree</div></div></div>
+    ${parts ? `<div class="card-body pb-2"><div class="subheader mb-1">Built from</div>${parts}</div>` : ''}
+    ${user.length || swipeRows ? `<div class="px-3 pt-2 pb-1 subheader">Viewer actions <span class="text-secondary text-lowercase fw-normal" style="letter-spacing:0">· click one to run it in the preview</span></div>
+      <div class="table-responsive"><table class="table table-sm table-vcenter card-table"><thead><tr><th>When</th><th>What it does</th></tr></thead>
+      <tbody>${swipeRows}${user.map(row).join('')}</tbody></table></div>` : ''}
+    ${auto.length ? `<div class="card-body pt-3"><div class="subheader mb-1">Happens on its own</div>${auto.map((a) => `<div class="small py-1"><span class="fw-medium">${esc(a.when)}</span> <span class="text-secondary">(${esc(a.name)})</span>: ${esc(a.does.join('; '))}</div>`).join('')}</div>` : ''}
+  </div>`;
+}
+
+function clickPointsCard(db, id, creativeName, { throughsOnly = false } = {}) {
   const pts = db.prepare('SELECT * FROM click_points WHERE creative_id = ? ORDER BY rowid').all(id);
   if (!pts.length) return '';
   // Cube reports by creative name. The copy that served is often a "PG" twin of
@@ -602,7 +656,7 @@ function clickPointsCard(db, id, creativeName) {
   const table = (rows) => `<div class="table-responsive"><table class="table table-sm table-vcenter card-table">
     <thead><tr><th>Click point</th>${showStats ? '<th class="text-end">Clicks</th><th class="text-end">Rate</th>' : ''}</tr></thead>
     <tbody>${rows.map(row).join('')}</tbody></table></div>`;
-  const inter = pts.filter((p) => p.kind === 'interaction');
+  const inter = throughsOnly ? [] : pts.filter((p) => p.kind === 'interaction');
   const other = pts.filter((p) => p.kind === 'behaviour');
   const views = stats.reduce((m, s) => Math.max(m, s.views || 0), 0);
   // Render the tables first: matching fills `used`, which the unmatched list needs.
@@ -610,13 +664,13 @@ function clickPointsCard(db, id, creativeName) {
   const interTable = inter.length ? table(inter) : '';
   const unmatched = stats.filter((s) => !used.has(s.pretty_name));
   const body = `
-    <div class="card-body pb-2"><div class="small text-secondary">${throughs.length} click-throughs, ${inter.length} interactions${other.length ? `, ${other.length} other behaviours (play, sound, animations)` : ''}.
+    <div class="card-body pb-2"><div class="small text-secondary">${throughsOnly ? `${throughs.length} ways to leave the ad.` : `${throughs.length} click-throughs, ${inter.length} interactions${other.length ? `, ${other.length} other behaviours (play, sound, animations)` : ''}.`}
       ${showStats ? `Clicks from Cube for ${statsName === creativeName ? 'this creative' : `its served copy “${esc(statsName)}”`}, ${num(views)} views (snapshot).` : 'No click counts found in Cube for this creative or a PG copy of it.'}</div></div>
     ${throughTable ? `<div class="px-3 pb-1 subheader">Click-throughs</div>${throughTable}` : ''}
     ${interTable ? `<div class="px-3 pt-3 pb-1 subheader">Interactions</div>${interTable}` : ''}
     ${unmatched.length ? `<div class="card-body pt-2"><details><summary class="small text-secondary">${unmatched.length} reported events not matched to a click point</summary>
       <div class="small mt-2">${unmatched.map((s) => `<div>${esc(s.pretty_name)}: ${num(s.clicks)}</div>`).join('')}</div></details></div>` : ''}`;
-  return `<div class="card mb-3"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-click me-1"></i>Click points</h3>
+  return `<div class="card mb-3"><div class="card-header"><div><h3 class="card-title"><i class="ti ti-click me-1"></i>${throughsOnly ? 'Click-throughs' : 'Click points'}</h3>
       <div class="card-subtitle">From the creative's object tree in Celtra${showStats ? ', with clicks from Cube' : ''}</div></div></div>${body}</div>`;
 }
 
