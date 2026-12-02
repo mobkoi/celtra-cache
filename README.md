@@ -175,6 +175,13 @@ Syncing a campaign takes 3 requests (folder, creatives with files, placements), 
 
 Synced so far: the 10 most recently modified live campaigns, from one run of 32 requests in 51 seconds. They include Cartier - Love - GLOABL - 27Q1 (13 creatives, 12 placements, 39 distinct files used 132 times), Hennessy, Rolex, Creed and Puma. Together that is 63 creatives and 35 placements. Campaign placement names often encode the deal route, for example `CEL_EQUPG_US_PGMISCRL`.
 
+### Content tagging (deferred 2026-12-02)
+
+Celtra's Sector field only covers 2024 onwards (92 to 100% filled; 2 to 7% for 2015 to 2023), and it has no gambling or alcohol value. Two ways to add content tags were explored. Neither is built.
+
+- **CRM categories by brand:** Mobkoi's CRM has tier, IAB category and detailed categories, including Gambling (62 campaigns) and Alcoholic Beverages (173). Matching on the brand at the start of each Celtra campaign name links 62% of Celtra campaigns to a CRM brand (5,269 of 8,501, from a partial CRM pull). That includes 54 to 69% of 2018 to 2023, and gambling brands such as PokerStars, Sky Bet and DraftKings.
+- **AI tagging:** this would read each synced creative's screenshot and key assets, because on-screen copy is baked into images. The estimate is about 5,000 input and 400 output tokens per creative, unmeasured. For roughly 50,000 creatives that is about $35 on Claude Haiku 5.5 or $700 on Claude Sonnet 5.5 at list prices, half that with the Batch API. Deferred by Nathan. The suggested first step is a test on 50 creatives comparing the two models.
+
 Limits, not yet tested:
 
 - **Click-throughs:** "Discover more" and other links open the brand's site. They fail offline, as expected.
