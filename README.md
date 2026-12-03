@@ -115,7 +115,7 @@ The pre-fetch step now counts a file as loaded only when its original was downlo
 
 ### Daily discovery
 
-`daily.mjs` runs once a day at 07:00 through launchd (`launchd/com.mobkoi.celtra-catalog.daily.plist`, installed in `~/Library/LaunchAgents`). If the Mac is asleep at 07:00, it runs on wake. Each run:
+`daily.mjs` is run by hand. It used to run once a day at 07:00 through launchd (`launchd/com.mobkoi.celtra-catalog.daily.plist`); that schedule was removed on 2026-12-03 and the installed copy moved to `~/Backups/celtra-archive/launchagents-disabled/`. To turn it back on, copy the plist into `~/Library/LaunchAgents` and run `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mobkoi.celtra-catalog.daily.plist`. Use `caffeinate -i node daily.mjs` so the Mac does not sleep mid-recording. Each run:
 
 1. **Indexes every campaign.** One API request.
 2. **Syncs details.** It picks campaigns that are new or changed since discovery began, plus any left over from earlier runs, and syncs their details at 3 requests each.
