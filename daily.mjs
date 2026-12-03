@@ -5,6 +5,7 @@
 //   node daily.mjs                     normal run
 //   node daily.mjs --dry-run           list what it would do; only the index request is sent
 //   options: --max-campaigns 20  --max-creatives 25  --max-tags 50  --no-tag  --since 2026-12-01
+//            --record-minutes 10 (time limit per recording)  --creatives id1,id2 (only these)
 // After saving previews it tags synced creatives with Claude Haiku 5.5 (tag.mjs),
 // when ANTHROPIC_API_KEY is in .env.
 //
@@ -22,6 +23,8 @@ const DRY = flag('dry-run');
 const MAX_CAMPAIGNS = Number(opt('max-campaigns', 20));
 const MAX_CREATIVES = Number(opt('max-creatives', 25));
 const MAX_TAGS = Number(opt('max-tags', 50));
+const RECORD_MINUTES = Number(opt('record-minutes', 10));
+const ONLY = opt('creatives', '') ? new Set(opt('creatives', '').split(',').map((s) => s.trim()).filter(Boolean)) : null;
 const here = new URL('.', import.meta.url).pathname;
 
 mkdirSync(`${here}data`, { recursive: true });
@@ -82,7 +85,7 @@ const pending = db.prepare(`
   WHERE COALESCE(k.is_archived, 0) = 0 AND COALESCE(k.is_deleted, 0) = 0
     AND (x.id IS NULL OR x.status <> 'replay_ok' OR replace(substr(x.recorded_at, 1, 19), 'T', ' ') < k.modified_at)
     AND COALESCE(x.status, '') <> 'skipped'
-  ORDER BY c.modified_at DESC, k.modified_at DESC`).all();
+  ORDER BY c.modified_at DESC, k.modified_at DESC`).all().filter((k) => !ONLY || ONLY.has(k.id));
 const toRecord = pending.slice(0, MAX_CREATIVES);
 log(`${pending.length} creatives awaiting a preview; recording ${toRecord.length}.`);
 
@@ -91,7 +94,7 @@ const run = (script, id) => new Promise((resolve) => {
   let out = '';
   p.stdout.on('data', (d) => (out += d));
   p.stderr.on('data', (d) => (out += d));
-  const timer = setTimeout(() => p.kill('SIGKILL'), 5 * 60e3);
+  const timer = setTimeout(() => p.kill('SIGKILL'), RECORD_MINUTES * 60e3);
   p.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
 });
 
@@ -102,7 +105,7 @@ for (const k of toRecord) {
   if (rec.code !== 0) {
     recorded.push({ id: k.id, status: 'record_failed' });
     errors.push(`record ${k.id}: ${rec.out.split('\n').filter(Boolean).slice(-1)[0] || 'exit ' + rec.code}`);
-    log(`  FAILED record ${k.id}  ${k.name}`);
+    log(`  FAILED record ${k.id}  ${k.name}${rec.code === null ? ` (stopped at the ${RECORD_MINUTES}-minute limit)` : ''}`);
     continue;
   }
   const rep = await run('replay.mjs', k.id);
