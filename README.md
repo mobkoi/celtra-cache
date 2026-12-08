@@ -13,7 +13,7 @@ It is built for case studies and for finding past work ("show me a luxury jewell
 ## Ground rules
 
 - **Never show or link live Celtra.** The app only plays saved recordings. Creatives without one show "Awaiting preview".
-- **Be gentle with the Celtra API.** Every call goes through one limiter at 1 request per second. Bulk syncs (hundreds of campaigns, or a full backfill) are agreed with the Platform team first.
+- **Be gentle with the Celtra API.** Every call goes through one limiter at 1 request per second.
 - **Nothing is tracked.** Recording blocks tracking hosts and popups. Replays answer tracking calls with an empty response and never send them.
 - **The data is not in git.** `data/` (the catalog) and `captures/` (the recordings) are git-ignored. Back them up; see [Data and backups](#data-and-backups).
 - **Client work.** Recordings are real client creatives. Check usage rights before showing one outside Mobkoi.
