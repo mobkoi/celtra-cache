@@ -1,8 +1,11 @@
 {
-  "name": "celtra-offline-replay",
+  "name": "celtra-archive",
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "node app.mjs 4320",
+    "daily": "node daily.mjs",
+    "collect": "node collect.mjs",
     "record": "node record.mjs",
     "replay": "node replay.mjs"
   },
@@ -14,5 +17,9 @@
     "better-sqlite3": "11.8.1",
     "playwright": "1.56.1",
     "zod": "4.6.7"
+  },
+  "description": "Offline archive of Mobkoi's Celtra creatives: record, check and replay with no request to Celtra.",
+  "engines": {
+    "node": ">=22"
   }
 }
