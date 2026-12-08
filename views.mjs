@@ -372,7 +372,7 @@ export function campaignsView(db, u, { canSync, lastRun }) {
     <div class="col-auto"><span class="avatar mk-stat-icon"><i class="ti ti-${icon}"></i></span></div>
     <div class="col"><div class="mk-stat">${num(n)}</div><div class="text-secondary small">${label}</div></div></div></div></div></div>`;
 
-  const body = `${pageHeader({ pretitle: 'Archive', title: 'Campaigns', sub: lastRun ? `Daily discovery last ran ${esc(ago(lastRun.started_at))}: ${lastRun.summary}. <a href="/discovery">Details</a>` : 'Daily discovery has not run yet.' })}
+  const body = `${pageHeader({ pretitle: 'Archive', title: 'Campaigns', sub: lastRun ? `Discovery last ran ${esc(ago(lastRun.started_at))}: ${lastRun.summary}. <a href="/discovery">Details</a>` : 'Discovery has not run yet.' })}
   <div class="page-body"><div class="container-xl">
     <div class="row row-deck row-cards mb-3">
       ${stat(stats.campaigns, 'campaigns in Celtra', 'building-store', 'primary')}${stat(stats.details, 'with details', 'list-details', 'azure')}

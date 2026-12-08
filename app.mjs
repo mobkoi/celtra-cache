@@ -21,7 +21,7 @@ const here = new URL('.', import.meta.url).pathname;
 const db = openDb();
 let celtra = null;
 try { celtra = new Celtra({ rate: 1 }); } catch (e) { console.warn(`Sync disabled: ${e.message}`); }
-const SCHEDULE = 'Runs daily at 07:00 on this Mac (launchd), or on wake if the Mac was asleep.';
+const SCHEDULE = 'Runs by hand (node daily.mjs), not on a schedule.';
 
 const send = (res, status, body, type = 'text/html; charset=utf-8') => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
 const json = (res, status, obj) => send(res, status, JSON.stringify(obj), 'application/json');
