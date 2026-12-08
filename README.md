@@ -35,7 +35,7 @@ cp .env.example .env        # then fill in the Celtra and Anthropic keys
 npm start                   # http://127.0.0.1:4320/
 ```
 
-To start from the existing archive rather than an empty one, copy a backup's `data/catalog.sqlite` and `captures/` into the project folder before `npm start`. Ask the Platform team for the latest copy.
+To start from the existing archive rather than an empty one, copy a backup's `data/catalog.sqlite` and `captures/` into the project folder before `npm start`.
 
 Open the app at **http://127.0.0.1:4320/** (use `127.0.0.1`, not `localhost`; see [Why two hosts](docs/ARCHITECTURE.md#why-two-hosts)).
 
