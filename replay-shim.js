@@ -78,7 +78,7 @@
     const events = parseEvents(u.searchParams.get('events'));
     return { dest, events, pixels: [], isTracker };
   };
-  const original = (url) => url.replace(/^(https?:)?\/\/localhost:\d+\/r\//, 'https://');
+  const original = (url) => url.replace(/^(https?:)?\/\/[^/]+\/c\/[0-9a-z]+\/r\//, 'https://');
 
   // ---- Click-throughs ----
   const onClickThrough = (url, how) => {

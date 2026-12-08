@@ -17,6 +17,11 @@ import { loadReplay, readShim, SHIM_PATH, hasCapture, capturePath } from './repl
 import { campaignsView, creativesView, campaignView, creativeView, discoveryView, lastRunSummary, notFound, hasShot, shotFile } from './views.mjs';
 
 const port = Number(process.argv[2] || process.env.PORT || 4320);
+// Where pages and replays are served. On a server, set both to two hostnames
+// (see deploy/README.md); they must be different origins.
+const PAGE = new URL(process.env.PAGE_ORIGIN || `http://127.0.0.1:${port}`);
+const REPLAY = new URL(process.env.REPLAY_ORIGIN || `http://localhost:${port}`);
+const LISTEN = process.env.LISTEN_HOST; // e.g. 127.0.0.1 behind a proxy; every interface if unset
 const here = new URL('.', import.meta.url).pathname;
 const db = openDb();
 let celtra = null;
@@ -57,7 +62,7 @@ const getReplay = (id) => {
   const key = `${s.mtimeMs}:${s.size}`;
   const cur = replays.get(id);
   if (cur && cur.key === key) return cur.load;
-  const load = loadReplay(id, `//localhost:${port}/c/${id}/r/`);
+  const load = loadReplay(id, `//${REPLAY.host}/c/${id}/r/`, REPLAY.protocol);
   replays.set(id, { key, load });
   load.catch(() => { if (replays.get(id)?.load === load) replays.delete(id); });
   return load;
@@ -66,7 +71,7 @@ const getReplay = (id) => {
 http.createServer(async (req, res) => {
   try {
     const u = new URL(req.url, `http://localhost:${port}`);
-    const onPageHost = /^127\.0\.0\.1(:|$)/.test(req.headers.host || '');
+    const onPageHost = (req.headers.host || '') === PAGE.host;
 
     // Saved replays, the replay shim, vendor files and screenshots.
     if (u.pathname === SHIM_PATH) return send(res, 200, await readShim(), 'text/javascript');
@@ -86,8 +91,8 @@ http.createServer(async (req, res) => {
     const jm = u.pathname.match(/^\/api\/sync\/([0-9a-z]+)$/);
     if (jm) return json(res, 200, jobs.get(jm[1]) || { state: 'none' });
 
-    // Pages live on 127.0.0.1.
-    if (!onPageHost) { res.writeHead(302, { location: `http://127.0.0.1:${port}${u.pathname}${u.search}` }); return res.end(); }
+    // Pages live on the page host.
+    if (!onPageHost) { res.writeHead(302, { location: `${PAGE.origin}${u.pathname}${u.search}` }); return res.end(); }
     if (u.pathname === '/') return send(res, 200, campaignsView(db, u, { canSync: !!celtra, lastRun: lastRunSummary(db) }));
     if (u.pathname === '/creatives') return send(res, 200, creativesView(db, u));
     if (u.pathname === '/discovery') return send(res, 200, discoveryView(db, { schedule: SCHEDULE }));
@@ -105,4 +110,4 @@ http.createServer(async (req, res) => {
     console.error(e);
     send(res, 500, `Error: ${String(e.message).replace(/</g, '&lt;')}`);
   }
-}).listen(port, () => console.log(`Celtra archive at http://127.0.0.1:${port}/${celtra ? '' : ' (sync disabled)'}`));
+}).listen(port, LISTEN, () => console.log(`Celtra archive at ${PAGE.origin}/${celtra ? '' : ' (sync disabled)'}`));

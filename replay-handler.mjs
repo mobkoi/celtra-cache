@@ -15,8 +15,8 @@ export const capturePath = (id) => new URL(`./captures/${id}/session.har`, impor
 export const hasCapture = (id) => existsSync(capturePath(id));
 export const previewPathFor = (id) => `preview-sandbox.celtra.com/preview/${id}/frame?rp.standalonePreview=1`;
 
-// base: protocol-relative prefix, e.g. "//localhost:4320/c/<id>/r/"
-export async function loadReplay(id, base) {
+// base: protocol-relative prefix, e.g. "//localhost:4320/c/<id>/r/"; proto: "http:" or "https:"
+export async function loadReplay(id, base, proto = 'http:') {
   const harPath = capturePath(id);
   const har = JSON.parse(await readFile(harPath, 'utf8'));
   const exact = new Map();
@@ -33,7 +33,7 @@ export async function loadReplay(id, base) {
   const assets = [];
   for (const [key, e] of byPath) {
     const m = key.match(/^cache-ssl\.celtra\.com\/api\/blobs\/([0-9a-f]{64})\/([^/]+)$/);
-    if (m) assets.push({ hash: m[1], name: decodeURIComponent(m[2]), mime: e.response.content.mimeType || '', url: `http:${base}${key}` });
+    if (m) assets.push({ hash: m[1], name: decodeURIComponent(m[2]), mime: e.response.content.mimeType || '', url: `${proto}${base}${key}` });
   }
   const recording = {
     requests: har.log.entries.length,
@@ -41,14 +41,14 @@ export async function loadReplay(id, base) {
     recorded: (await stat(harPath)).mtime.toISOString().slice(0, 10),
   };
 
-  // "https://host" -> "http:<base>host"; a bare "//host" -> "<base>host";
+  // "https://host" -> "<proto><base>host"; a bare "//host" -> "<base>host";
   // the same for JSON-escaped forms ("https:\/\/host").
   const others = [...new Set([...exact.keys()].map((k) => k.split('/')[0]))]
     .filter((h) => !h.endsWith('celtra.com')).map((h) => h.replace(/\./g, '\\.'));
   const host = `([a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.celtra\\.com${others.map((h) => `|${h}`).join('')})`;
   const rewrite = (text) => text
-    .replace(new RegExp(`(https?:)?//${host}`, 'gi'), (_, proto, h) => `${proto ? 'http:' : ''}${base}${h}`)
-    .replace(new RegExp(`(https?:)?\\\\/\\\\/${host}`, 'gi'), (_, proto, h) => `${proto ? 'http:' : ''}${base}${h}`.replace(/\//g, '\\/'));
+    .replace(new RegExp(`(https?:)?//${host}`, 'gi'), (_, p, h) => `${p ? proto : ''}${base}${h}`)
+    .replace(new RegExp(`(https?:)?\\\\/\\\\/${host}`, 'gi'), (_, p, h) => `${p ? proto : ''}${base}${h}`.replace(/\//g, '\\/'));
 
   // rest: the part after the prefix, "<host>/<path>"; search: "?..." or "".
   function handle(req, res, rest, search, log = console.log) {
@@ -92,5 +92,5 @@ export async function loadReplay(id, base) {
     res.end(body);
   }
 
-  return { id, assets, recording, handle, previewUrl: `http:${base}${previewPathFor(id)}` };
+  return { id, assets, recording, handle, previewUrl: `${proto}${base}${previewPathFor(id)}` };
 }

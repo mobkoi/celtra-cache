@@ -2,3 +2,4 @@ node_modules/
 captures/
 data/
 .env
+deploy/.secrets
