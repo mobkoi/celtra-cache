@@ -1,14 +1,25 @@
 // Replay a recorded Celtra creative with no network access.
 // Every request is answered from the HAR file. DNS is disabled in the browser,
 // so anything missing from the HAR fails instead of reaching Celtra.
+//
+// With a new recording in captures/<id>/next/, it checks that one. If it passes,
+// or there is no current copy, it becomes the current copy (the old one moves to
+// history/) and is added to the catalog. If it fails while a current copy
+// exists, the current copy stays and the new one moves to failed/.
+// Without a new recording, it re-checks the current copy.
+//
+// Exit codes: 0 passed, 1 failed, 3 new recording failed and the current copy was kept.
 // Usage: node replay.mjs <creativeId>
 import { chromium, devices } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { script, pressAndHold, launchOptions } from './session.mjs';
 import { openDb, addReplay } from './db.mjs';
+import { captureDir, stagingDir, hasStaged, hasCurrent, promote, setAside } from './captures.mjs';
+import { importCapture } from './import-capture.mjs';
 
 const id = process.argv[2] || '0382d1e9';
-const dir = `captures/${id}`;
+const staged = hasStaged(id);
+const dir = staged ? stagingDir(id) : captureDir(id);
 await mkdir(`${dir}/replay`, { recursive: true });
 
 // Index the recording by exact URL, and by URL without its query string.
@@ -77,4 +88,16 @@ const report = { servedExact: log.exact, servedByPath: log.pathMatch, missing: l
 await writeFile(`${dir}/replay/report.json`, JSON.stringify(report, null, 2));
 console.log(JSON.stringify(report, null, 2));
 
-addReplay(openDb(), id, { served: log.exact + log.pathMatch.length, missing: log.missing, pageErrors: errors });
+const passed = log.missing.length === 0;
+const db = openDb();
+if (!staged) {
+  addReplay(db, id, { served: log.exact + log.pathMatch.length, missing: log.missing, pageErrors: errors });
+} else if (passed || !hasCurrent(id)) {
+  await promote(id);
+  console.log('Catalog:', await importCapture(db, id, { withReplay: true }));
+} else {
+  await setAside(id);
+  console.log(`New recording failed its check (${log.missing.length} missing). Kept the current copy; the new one is in ${captureDir(id)}/failed.`);
+  process.exitCode = 3;
+}
+if (!passed && !process.exitCode) process.exitCode = 1;

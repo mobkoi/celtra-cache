@@ -1,13 +1,15 @@
 // Record a Celtra creative's preview into a HAR file, with screenshots.
-// Usage: node record.mjs <creativeId>
+// The new recording goes to captures/<id>/next/ (see captures.mjs). It only
+// replaces the current copy once replay.mjs has checked it offline.
+// Usage: node record.mjs <creativeId>, then node replay.mjs <creativeId>
 import { chromium, devices } from 'playwright';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { script, launchOptions } from './session.mjs';
-import { openDb } from './db.mjs';
-import { importCapture } from './import-capture.mjs';
+import { stagingDir } from './captures.mjs';
 
 const id = process.argv[2] || '0382d1e9';
-const dir = `captures/${id}`;
+const dir = stagingDir(id);
+await rm(dir, { recursive: true, force: true }); // a recording left by an interrupted run
 await mkdir(`${dir}/record`, { recursive: true });
 
 const browser = await chromium.launch(launchOptions());
@@ -50,6 +52,4 @@ await browser.close();
 await writeFile(`${dir}/record/hosts.json`, JSON.stringify(hosts, null, 2));
 await writeFile(`${dir}/record/result.json`, JSON.stringify({ ...result, hosts, blocked, pageErrors }, null, 2));
 console.log('Recorded', id, 'requests by host:', hosts, 'blocked:', blocked, 'pageErrors:', pageErrors);
-
-// Add this capture to the catalog. The replay result is added by replay.mjs.
-console.log('Catalog:', await importCapture(openDb(), id, { withReplay: false }));
+console.log(`Saved to ${dir}. Run replay.mjs ${id} to check it and keep it.`);

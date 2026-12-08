@@ -74,6 +74,8 @@ node daily.mjs --creatives 60214ebc,a9db0493              # retry these creative
 
 Options: `--max-campaigns 20`, `--max-creatives 25`, `--max-tags 50`, `--record-minutes 10`, `--no-tag`, `--since 2026-12-01`, `--creatives id1,id2`. Each run is logged in `data/daily.log` and on the Discovery page.
 
+A new recording only replaces a creative's current copy once it passes the offline check. If it fails, the current copy stays and keeps playing, and the attempt is logged as "kept the previous copy". The copy it replaces is kept in `captures/<id>/history/`.
+
 Use `caffeinate -i` on a Mac: if the machine sleeps during a recording, the time limit is hit and the creative fails. Failed creatives are retried on the next run.
 
 There is no schedule. `launchd/com.mobkoi.celtra-catalog.daily.plist` is a macOS template for a daily 07:00 run; edit its paths before installing it.
@@ -86,8 +88,8 @@ There is no schedule. `launchd/com.mobkoi.celtra-catalog.daily.plist` is a macOS
 | `node collect.mjs --campaign <id> [...]` | Sync one or more campaigns' details. |
 | `node collect.mjs --recent 10` | Sync the 10 most recently modified campaigns. |
 | `node collect.mjs --click-points` / `--trees` | Backfill click points and object trees for synced creatives (1 request each). |
-| `node record.mjs <id>` | Record one creative (needs internet, no API key). |
-| `node replay.mjs <id>` | Check one recording offline (DNS disabled in the browser). |
+| `node record.mjs <id>` | Record one creative into `captures/<id>/next/` (needs internet, no API key). |
+| `node replay.mjs <id>` | Check the new recording offline and keep it if it passes, or re-check the current copy. Exit code 3 means a new recording failed and the current copy was kept. |
 | `node import-capture.mjs <id>` | Load a recording on disk into the catalog. |
 | `node tag.mjs [--limit N] [ids...]` | AI content tags with Claude Haiku 5.5. `--count` counts tokens for free. |
 | `node scripts.mjs --backfill` | Read custom-code scripts from saved recordings and match Mobkoi templates. |
@@ -101,7 +103,7 @@ Run every command from the project folder.
 | Path | Holds | Size today |
 | --- | --- | --- |
 | `data/catalog.sqlite` | Campaigns, creatives, files, captures, click points, tags, runs. | about 10 MB |
-| `captures/<id>/` | `session.har` (the recording) plus screenshots and the check report. | about 11 MB per creative |
+| `captures/<id>/` | `session.har` (the recording) plus screenshots and the check report. Earlier copies in `history/`, the last failed attempt in `failed/`. | about 11 MB per creative |
 | `data/daily.log` | One line per discovery step. | small |
 
 To back up while the app runs, copy the database with SQLite's backup API (not a plain file copy, because it uses WAL mode) and the captures with `rsync`:

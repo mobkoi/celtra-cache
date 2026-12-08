@@ -22,8 +22,9 @@ Celtra preview ──► record.mjs ──► captures/<id>/session.har ──�
 | `celtra.mjs` | Celtra API client. Read-only (GET only), one shared queue at a set rate, retries on 429 and 5xx. |
 | `collect.mjs`, `daily.mjs`, `sample.mjs` | Command-line runs: sync, discovery, test samples. |
 | `session.mjs` | The scripted session shared by recording and checking: open the preview, scroll the ad in, run any per-creative taps or swipes, scroll past, then fetch every file the creative references. |
-| `record.mjs` | Records the session in Chrome into a HAR, with tracking and popups blocked. |
-| `replay.mjs` | Runs the same session with DNS disabled, answering every request from the HAR. Missing requests fail the check. |
+| `captures.mjs` | Where saved copies live, and how a new one replaces the current one. |
+| `record.mjs` | Records the session in Chrome into a HAR in a staging folder, with tracking and popups blocked. |
+| `replay.mjs` | Runs the same session with DNS disabled, answering every request from the HAR. Missing requests fail the check. Keeps a new recording only if it passes. |
 | `import-capture.mjs` | Adds a recording to the catalog: capture stats, the creative's full file list and which files are used. |
 | `replay-handler.mjs` | Serves a recording over HTTP: rewrites every recorded host to the local server, answers from the HAR, supports byte ranges for video. |
 | `replay-shim.js` | Injected first into every replayed page (see below). |
@@ -36,8 +37,11 @@ Celtra preview ──► record.mjs ──► captures/<id>/session.har ──�
 1. `record.mjs` opens `preview-sandbox.celtra.com/preview/<id>/frame?rp.standalonePreview=1` on an emulated iPhone 13. This page is public; no Celtra login is needed.
 2. The session scrolls the ad into view, runs any steps for that creative (`TAPS` in `session.mjs`), waits for video, and scrolls past.
 3. It then reads the compiled creative's file list and downloads every file the session did not load, at full size. Resized images and video streams do not count as the original.
-4. The HAR is saved to `captures/<id>/session.har`, and a `captures` row is added with status `recorded`.
-5. `replay.mjs` runs the same session in Chrome with DNS disabled. Each request is answered from the HAR, by exact URL and then by URL without the query string (some carry timestamps). If anything is missing, the status is `replay_failed`; otherwise `replay_ok`, and the creative counts as synced.
+4. The HAR is saved to `captures/<id>/next/session.har`, a staging folder (`captures.mjs`).
+5. `replay.mjs` runs the same session in Chrome with DNS disabled. Each request is answered from the HAR, by exact URL and then by URL without the query string (some carry timestamps).
+6. If nothing is missing, or the creative has no copy yet, the new recording becomes the current copy: the old one moves to `captures/<id>/history/<time>/`, and a `captures` row is added with status `replay_ok` (or `replay_failed`). If the check fails while a current copy exists, the current copy stays and the new one moves to `captures/<id>/failed/`. A failed re-record never loses a working copy.
+
+The app reloads a recording when its file changes, so a new copy shows without a restart.
 
 ## Serving a replay
 

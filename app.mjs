@@ -13,7 +13,7 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, normalize, join } from 'node:path';
 import { openDb } from './db.mjs';
 import { Celtra } from './celtra.mjs';
-import { loadReplay, readShim, SHIM_PATH, hasCapture } from './replay-handler.mjs';
+import { loadReplay, readShim, SHIM_PATH, hasCapture, capturePath } from './replay-handler.mjs';
 import { campaignsView, creativesView, campaignView, creativeView, discoveryView, lastRunSummary, notFound, hasShot, shotFile } from './views.mjs';
 
 const port = Number(process.argv[2] || process.env.PORT || 4320);
@@ -49,10 +49,18 @@ function startSync(id) {
   return job;
 }
 
+// Loaded recordings, reloaded when the file changes (a new copy replaced it).
+// A load that fails is dropped, so the next request tries again.
 const replays = new Map();
 const getReplay = (id) => {
-  if (!replays.has(id)) replays.set(id, loadReplay(id, `//localhost:${port}/c/${id}/r/`));
-  return replays.get(id);
+  const s = statSync(capturePath(id));
+  const key = `${s.mtimeMs}:${s.size}`;
+  const cur = replays.get(id);
+  if (cur && cur.key === key) return cur.load;
+  const load = loadReplay(id, `//localhost:${port}/c/${id}/r/`);
+  replays.set(id, { key, load });
+  load.catch(() => { if (replays.get(id)?.load === load) replays.delete(id); });
+  return load;
 };
 
 http.createServer(async (req, res) => {

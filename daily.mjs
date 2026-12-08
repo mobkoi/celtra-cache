@@ -109,6 +109,13 @@ for (const k of toRecord) {
     continue;
   }
   const rep = await run('replay.mjs', k.id);
+  if (rep.code === 3) {
+    // The new recording failed its check; the creative keeps its current, working copy.
+    recorded.push({ id: k.id, status: 'kept_previous' });
+    errors.push(`check ${k.id}: new recording failed, kept the previous copy`);
+    log(`  FAILED check ${k.id}  ${k.name} (kept the previous copy)`);
+    continue;
+  }
   const status = db.prepare('SELECT status FROM captures WHERE creative_id = ? ORDER BY id DESC LIMIT 1').get(k.id)?.status || (rep.code === 0 ? 'recorded' : 'replay_failed');
   recorded.push({ id: k.id, status });
   // Click points and interactions from the creative's object tree (one request).

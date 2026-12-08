@@ -6,9 +6,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { openDb, upsertCampaign, upsertCreative, replaceFiles, addCapture, addReplay, setFileUsage } from './db.mjs';
 import { filesFromBundle } from './session.mjs';
 import { scriptsFromBundle, saveScripts } from './scripts.mjs';
+import { captureDir } from './captures.mjs';
 
 export async function importCapture(db, id, { withReplay = true } = {}) {
-  const dir = `captures/${id}`;
+  const dir = captureDir(id);
   const meta = await readFile(`${dir}/meta.json`, 'utf8').then(JSON.parse).catch(() => null);
   const harPath = `${dir}/session.har`;
   const har = JSON.parse(await readFile(harPath, 'utf8'));
